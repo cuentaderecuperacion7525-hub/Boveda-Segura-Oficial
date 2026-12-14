@@ -1,17 +1,17 @@
 {
-  "fecha": "2026-11-15",
-  "releaseDate": "15 de noviembre de 2026",
+  "fecha": "2026-12-13",
+  "releaseDate": "13 de diciembre de 2026",
   "novedades": [
     {
-      "titulo": "Nueva mejora en Ui",
-      "descripcion": "Add daily motivational reflections to lock screen. Introduce a daily inspiration feature to the LockVaultView, displaying a unique, calendar-based quote to provide a positive user experience upon vault access."
+      "titulo": "Gestión de seguridad",
+      "descripcion": "Agregar opción para cambiar la clave (PIN extra) de las carpetas privadas directamente desde el álbum protegido."
     }
   ],
   "cambios": [
     {
-      "titulo": "Nueva mejora en Ui",
-      "texto": "Add daily motivational reflections to lock screen. Introduce a daily inspiration feature to the LockVaultView, displaying a unique, calendar-based quote to provide a positive user experience upon vault access.",
-      "descripcion": "Add daily motivational reflections to lock screen. Introduce a daily inspiration feature to the LockVaultView, displaying a unique, calendar-based quote to provide a positive user experience upon vault access."
+      "titulo": "Gestión de seguridad",
+      "texto": "Agregar opción para cambiar la clave (PIN extra) de las carpetas privadas directamente desde el álbum protegido.",
+      "descripcion": "Agregar opción para cambiar la clave (PIN extra) de las carpetas privadas directamente desde el álbum protegido."
     }
   ]
 }

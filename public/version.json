@@ -4,16 +4,16 @@
   "buildNumber": 2034,
   "version_code": 2034,
   "download_url": "https://github.com/cuentaderecuperacion7525-hub/Boveda-Segura-Oficial/releases/latest/download/Boveda-Calculadora.apk",
-  "fecha": "2026-11-15",
+  "fecha": "2026-12-13",
   "novedades": [
     {
-      "titulo": "Nueva mejora en Ui",
-      "descripcion": "Add daily motivational reflections to lock screen. Introduce a daily inspiration feature to the LockVaultView, displaying a unique, calendar-based quote to provide a positive user experience upon vault access."
+      "titulo": "Gestión de seguridad",
+      "descripcion": "Agregar opción para cambiar la clave (PIN extra) de las carpetas privadas directamente desde el álbum protegido."
     }
   ],
-  "releaseDate": "15 de noviembre de 2026",
+  "releaseDate": "13 de diciembre de 2026",
   "changelog": [
-    "Nueva mejora en Ui: Add daily motivational reflections to lock screen. Introduce a daily inspiration feature to the LockVaultView, displaying a unique, calendar-based quote to provide a positive user experience upon vault access."
+    "Gestión de seguridad: Agregar opción para cambiar la clave (PIN extra) de las carpetas privadas directamente desde el álbum protegido."
   ],
   "mandatory": false
 }

@@ -33,6 +33,7 @@ import {
   Music,
   FileText,
   Check,
+  KeyRound,
   CheckCircle2,
   Clock,
   Home,
@@ -447,6 +448,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
   const [isMoveModalOpen, setIsMoveModalOpen] = useState<boolean>(false);
   const [isExtraPinUnlocked, setIsExtraPinUnlocked] = useState<boolean>(false);
   const [showExtraPinModal, setShowExtraPinModal] = useState<boolean>(false);
+  const [extraPinModalMode, setExtraPinModalMode] = useState<'unlock' | 'setup' | 'change'>('unlock');
   const [extraPinConfiguredState, setExtraPinConfiguredState] = useState<boolean>(() =>
     isExtraPinConfigured()
   );
@@ -2980,6 +2982,20 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                 {/* Controles de vista y búsqueda compactos a la derecha en todas las subcarpetas */}
                 {carpetaActiva !== 'todas' && (
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {carpetaActiva === EXTRA_PIN_FOLDER_NAME && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExtraPinModalMode('change');
+                          setShowExtraPinModal(true);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border-cyan-500/30 transition-colors flex items-center gap-1.5 text-xs font-semibold cursor-pointer mr-1"
+                        title="Cambiar PIN de la carpeta"
+                      >
+                        <KeyRound size={14} strokeWidth={1.8} />
+                        <span className="hidden sm:inline">Cambiar PIN</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setIsSearchOpen((prev) => !prev)}
@@ -3233,6 +3249,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                         key={carpeta.id}
                         onClick={() => {
                           if (isExtraPin) {
+                            setExtraPinModalMode(extraPinConfiguredState ? 'unlock' : 'setup');
                             setShowExtraPinModal(true);
                           } else {
                             setCarpetaActiva(carpeta.id);
@@ -4571,10 +4588,10 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         />
       )}
 
-      {/* Modal de PIN Extra de 4 dígitos para abrir o crear la Carpeta con PIN */}
+      {/* Modal de PIN Extra de 4 dígitos para abrir, crear o cambiar la Carpeta con PIN */}
       <ExtraPinModal
         isOpen={showExtraPinModal}
-        mode={extraPinConfiguredState ? 'unlock' : 'setup'}
+        mode={extraPinModalMode}
         categoryLabel={
           activeCategory === 'photo'
             ? 'Fotos'
@@ -4592,7 +4609,11 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
           setExtraPinConfiguredState(true);
           setIsExtraPinUnlocked(true);
           setShowExtraPinModal(false);
-          setCarpetaActiva(EXTRA_PIN_FOLDER_NAME);
+          if (extraPinModalMode === 'change') {
+            showToast('¡PIN de la carpeta actualizado con éxito!', 'success');
+          } else {
+            setCarpetaActiva(EXTRA_PIN_FOLDER_NAME);
+          }
         }}
       />
     </div>
