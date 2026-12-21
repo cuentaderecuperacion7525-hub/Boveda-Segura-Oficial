@@ -14,10 +14,10 @@ export interface VersionInfo {
 export const APP_VERSION = '1.0.35';
 export const CURRENT_APP_VERSION = APP_VERSION;
 export const CURRENT_BUILD_NUMBER = 2035;
-export const CURRENT_RELEASE_DATE = '13 de diciembre de 2026';
+export const CURRENT_RELEASE_DATE = '21 de diciembre de 2026';
 
 export const CURRENT_CHANGELOG: string[] = [
-  'Gestión de seguridad: Agregar opción para cambiar la clave (PIN extra) de las carpetas privadas directamente desde el álbum protegido.',
+  'Mejoras en Carpeta con PIN y compilación: Botón \'Cambiar PIN\' adaptado al tema activo y visible en móviles, junto con optimizaciones de estabilidad y red al compilar.',
 ];
 
 export const APP_VERSION_METADATA: VersionInfo = {

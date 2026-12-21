@@ -4,16 +4,16 @@
   "buildNumber": 2035,
   "version_code": 2035,
   "download_url": "https://github.com/cuentaderecuperacion7525-hub/Boveda-Segura-Oficial/releases/latest/download/Boveda-Calculadora.apk",
-  "fecha": "2026-12-13",
+  "fecha": "2026-12-21",
   "novedades": [
     {
-      "titulo": "Gestión de seguridad",
-      "descripcion": "Agregar opción para cambiar la clave (PIN extra) de las carpetas privadas directamente desde el álbum protegido."
+      "titulo": "Mejoras en Carpeta con PIN y compilación",
+      "descripcion": "Botón 'Cambiar PIN' adaptado al tema activo y visible en móviles, junto con optimizaciones de estabilidad y red al compilar."
     }
   ],
-  "releaseDate": "13 de diciembre de 2026",
+  "releaseDate": "21 de diciembre de 2026",
   "changelog": [
-    "Gestión de seguridad: Agregar opción para cambiar la clave (PIN extra) de las carpetas privadas directamente desde el álbum protegido."
+    "Mejoras en Carpeta con PIN y compilación: Botón 'Cambiar PIN' adaptado al tema activo y visible en móviles, junto con optimizaciones de estabilidad y red al compilar."
   ],
   "mandatory": false
 }

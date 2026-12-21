@@ -1,17 +1,17 @@
 {
-  "fecha": "2026-12-13",
-  "releaseDate": "13 de diciembre de 2026",
+  "fecha": "2026-12-21",
+  "releaseDate": "21 de diciembre de 2026",
   "novedades": [
     {
-      "titulo": "Gestión de seguridad",
-      "descripcion": "Agregar opción para cambiar la clave (PIN extra) de las carpetas privadas directamente desde el álbum protegido."
+      "titulo": "Mejoras en Carpeta con PIN y compilación",
+      "descripcion": "Botón 'Cambiar PIN' adaptado al tema activo y visible en móviles, junto con optimizaciones de estabilidad y red al compilar."
     }
   ],
   "cambios": [
     {
-      "titulo": "Gestión de seguridad",
-      "texto": "Agregar opción para cambiar la clave (PIN extra) de las carpetas privadas directamente desde el álbum protegido.",
-      "descripcion": "Agregar opción para cambiar la clave (PIN extra) de las carpetas privadas directamente desde el álbum protegido."
+      "titulo": "Mejoras en Carpeta con PIN y compilación",
+      "texto": "Botón 'Cambiar PIN' adaptado al tema activo y visible en móviles, junto con optimizaciones de estabilidad y red al compilar.",
+      "descripcion": "Botón 'Cambiar PIN' adaptado al tema activo y visible en móviles, junto con optimizaciones de estabilidad y red al compilar."
     }
   ]
 }

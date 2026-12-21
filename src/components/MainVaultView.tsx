@@ -2989,11 +2989,16 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                           setExtraPinModalMode('change');
                           setShowExtraPinModal(true);
                         }}
-                        className="px-2.5 py-1.5 rounded-lg border bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border-cyan-500/30 transition-colors flex items-center gap-1.5 text-xs font-semibold cursor-pointer mr-1"
+                        className="px-2 py-1.5 sm:px-2.5 rounded-lg border transition-all active:scale-95 flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold cursor-pointer mr-0.5 whitespace-nowrap shrink-0 hover:brightness-110"
+                        style={{
+                          backgroundColor: 'color-mix(in srgb, var(--theme-primary, #00e5ff) 12%, transparent)',
+                          borderColor: 'color-mix(in srgb, var(--theme-primary, #00e5ff) 32%, transparent)',
+                          color: 'var(--theme-primary, #00e5ff)',
+                        }}
                         title="Cambiar PIN de la carpeta"
                       >
-                        <KeyRound size={14} strokeWidth={1.8} />
-                        <span className="hidden sm:inline">Cambiar PIN</span>
+                        <KeyRound size={14} strokeWidth={1.8} className="shrink-0" />
+                        <span>Cambiar PIN</span>
                       </button>
                     )}
                     <button
