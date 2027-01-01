@@ -5510,34 +5510,44 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         </div>
       )}
 
-      {/* Batch Delete Confirmation Modal (Samsung One UI Dark Style) */}
+      {/* Batch Delete Confirmation Modal (Material 3 Dark Style matching reference) */}
       {showBatchDeleteModal && (
         <div
           onClick={() => setShowBatchDeleteModal(false)}
-          className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center px-[12px] select-none"
+          className="fixed inset-0 z-[60] bg-[#0B0B0D]/88 flex items-center justify-center px-6 select-none"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[420px] bg-[#252527] rounded-[28px] px-6 pt-6 pb-3 text-left font-[system-ui,-apple-system,Roboto,sans-serif] animate-in fade-in zoom-in-95 duration-200"
+            className="w-full max-w-[328px] bg-[#2B2930] rounded-[28px] px-6 pt-6 pb-5 font-[Roboto,system-ui,-apple-system,sans-serif] animate-in fade-in zoom-in-95 duration-200"
           >
-            <h4 className="text-[20px] font-medium text-[#FAFAFA] leading-tight text-left mb-3">
+            <div className="flex justify-center mb-4">
+              <svg
+                className="w-6 h-6 text-[#CAC4D0]"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+              </svg>
+            </div>
+            <h4 className="text-[24px] font-normal text-[#E6E0E9] leading-[32px] tracking-[-0.01em] text-center mb-4">
               ¿Eliminar {selectedIds.size} {selectedIds.size === 1 ? 'elemento' : 'elementos'}?
             </h4>
-            <p className="text-[16px] font-normal text-[#D0D0D4] leading-[1.45] text-left mb-4">
+            <p className="text-[15px] font-normal text-[#CAC4D0] leading-[22px] text-left mb-6">
               Esta acción es irreversible y eliminará permanentemente los archivos seleccionados de tu bóveda cifrada.
             </p>
-            <div className="flex w-full items-center">
+            <div className="flex items-center justify-end gap-6 pt-1">
               <button
                 type="button"
                 onClick={() => setShowBatchDeleteModal(false)}
-                className="flex-1 h-[48px] bg-transparent text-[#FAFAFA] text-[16px] font-medium rounded-full flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
+                className="h-[40px] px-2 bg-transparent text-[#D0BCFF] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={confirmBatchDelete}
-                className="flex-1 h-[48px] bg-transparent text-[#FF7A70] text-[16px] font-medium rounded-full flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
+                className="h-[40px] px-2 bg-transparent text-[#F2B8B5] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
               >
                 Eliminar
               </button>

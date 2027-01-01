@@ -17,7 +17,7 @@ export const CURRENT_BUILD_NUMBER = 2044;
 export const CURRENT_RELEASE_DATE = '1 de enero de 2027';
 
 export const CURRENT_CHANGELOG: string[] = [
-  'La ventana de confirmación para eliminar archivos ahora aparece centrada en la pantalla.',
+  'Diálogo de confirmación para eliminar archivos ajustado exactamente al diseño Android oscuro de referencia.',
 ];
 
 export const APP_VERSION_METADATA: VersionInfo = {

@@ -7,13 +7,13 @@
   "fecha": "2027-01-01",
   "novedades": [
     {
-      "titulo": "Diálogo de eliminación centrado en pantalla",
-      "descripcion": "Se centró vertical y horizontalmente la ventana de confirmación para eliminar archivos (estilo One UI modo oscuro), manteniendo los colores, textos y botones."
+      "titulo": "Diseño exacto Android oscuro en la confirmación de borrado",
+      "descripcion": "Se ajustó la ventana de confirmación de eliminación para coincidir exactamente con el diseño Android oscuro enviado: tarjeta #2B2930 redondeada, ícono de papelera centrado, título centrado, mensaje alineado a la izquierda y botones Cancelar (#D0BCFF) y Eliminar (#F2B8B5) a la derecha."
     }
   ],
   "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "Diálogo de eliminación centrado en pantalla: Se centró vertical y horizontalmente la ventana de confirmación para eliminar archivos (estilo One UI modo oscuro), manteniendo los colores, textos y botones."
+    "Diseño exacto Android oscuro en la confirmación de borrado: Se ajustó la ventana de confirmación de eliminación para coincidir exactamente con el diseño Android oscuro enviado: tarjeta #2B2930 redondeada, ícono de papelera centrado, título centrado, mensaje alineado a la izquierda y botones Cancelar (#D0BCFF) y Eliminar (#F2B8B5) a la derecha."
   ],
   "mandatory": false
 }
