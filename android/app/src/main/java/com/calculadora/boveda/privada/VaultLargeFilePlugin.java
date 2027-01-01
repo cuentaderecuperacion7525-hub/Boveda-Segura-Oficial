@@ -1,11 +1,19 @@
 package com.calculadora.boveda.privada;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.app.RecoverableSecurityException;
 import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentSender;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import androidx.activity.result.ActivityResult;
@@ -31,6 +39,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -1242,6 +1251,258 @@ public class VaultLargeFilePlugin extends Plugin {
         }
         JSObject res = new JSObject();
         res.put("cleared", true);
+        call.resolve(res);
+    }
+
+    private Uri queryMediaStoreByPathOrName(ContentResolver resolver, Uri collection, String filePath, String displayName, long size) {
+        if (collection == null) return null;
+        if (filePath != null && !filePath.trim().isEmpty()) {
+            Cursor c = null;
+            try {
+                c = resolver.query(
+                    collection,
+                    new String[] { MediaStore.MediaColumns._ID },
+                    MediaStore.MediaColumns.DATA + " = ?",
+                    new String[] { filePath },
+                    MediaStore.MediaColumns._ID + " DESC"
+                );
+                if (c != null && c.moveToFirst()) {
+                    long id = c.getLong(0);
+                    return ContentUris.withAppendedId(collection, id);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) try { c.close(); } catch (Exception ignored) {}
+            }
+        }
+        if (displayName != null && !displayName.trim().isEmpty() && size > 0L) {
+            Cursor c = null;
+            try {
+                c = resolver.query(
+                    collection,
+                    new String[] { MediaStore.MediaColumns._ID },
+                    MediaStore.MediaColumns.DISPLAY_NAME + " = ? AND " + MediaStore.MediaColumns.SIZE + " = ?",
+                    new String[] { displayName, String.valueOf(size) },
+                    MediaStore.MediaColumns._ID + " DESC"
+                );
+                if (c != null && c.moveToFirst()) {
+                    long id = c.getLong(0);
+                    return ContentUris.withAppendedId(collection, id);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) try { c.close(); } catch (Exception ignored) {}
+            }
+        }
+        if (displayName != null && !displayName.trim().isEmpty()) {
+            Cursor c = null;
+            try {
+                c = resolver.query(
+                    collection,
+                    new String[] { MediaStore.MediaColumns._ID },
+                    MediaStore.MediaColumns.DISPLAY_NAME + " = ?",
+                    new String[] { displayName },
+                    MediaStore.MediaColumns._ID + " DESC"
+                );
+                if (c != null && c.moveToFirst()) {
+                    long id = c.getLong(0);
+                    return ContentUris.withAppendedId(collection, id);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) try { c.close(); } catch (Exception ignored) {}
+            }
+        }
+        return null;
+    }
+
+    private Uri resolveToMediaStoreUri(Context context, ContentResolver resolver, Uri rawUri, String displayName, long size) {
+        if (rawUri == null) return null;
+
+        // 1. API oficial de Android 10+ para traducir URIs de DocumentsUI / Downloads / Picker a MediaStore
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                Uri converted = MediaStore.getMediaUri(context, rawUri);
+                if (converted != null) {
+                    return converted;
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        String filePath = null;
+        String authority = rawUri.getAuthority() != null ? rawUri.getAuthority() : "";
+
+        // 2. DocumentUri (DownloadsProvider, MediaDocumentsProvider, ExternalStorageProvider)
+        try {
+            if (DocumentsContract.isDocumentUri(context, rawUri)) {
+                String docId = DocumentsContract.getDocumentId(rawUri);
+                if (docId != null) {
+                    if (docId.startsWith("raw:")) {
+                        filePath = docId.substring(4);
+                    } else if ("com.android.providers.downloads.documents".equals(authority)) {
+                        String idPart = docId.contains(":") ? docId.substring(docId.lastIndexOf(':') + 1) : docId;
+                        if (idPart.matches("\\d+") && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            return ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, Long.parseLong(idPart));
+                        }
+                    } else if ("com.android.providers.media.documents".equals(authority) && docId.contains(":")) {
+                        String[] parts = docId.split(":");
+                        if (parts.length >= 2 && parts[1].matches("\\d+")) {
+                            long id = Long.parseLong(parts[1]);
+                            String type = parts[0];
+                            if ("image".equals(type)) {
+                                return ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
+                            } else if ("video".equals(type)) {
+                                return ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id);
+                            } else if ("audio".equals(type)) {
+                                return ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id);
+                            } else {
+                                return ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), id);
+                            }
+                        }
+                    } else if ("com.android.externalstorage.documents".equals(authority) && docId.contains(":")) {
+                        String[] parts = docId.split(":", 2);
+                        if (parts.length == 2 && "primary".equalsIgnoreCase(parts[0])) {
+                            filePath = Environment.getExternalStorageDirectory().getAbsolutePath() + "/" + parts[1];
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
+        // 3. Buscar en MediaStore.Files / Downloads / colecciones multimedia
+        List<Uri> collections = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            collections.add(MediaStore.Downloads.EXTERNAL_CONTENT_URI);
+        }
+        collections.add(MediaStore.Files.getContentUri("external"));
+        collections.add(MediaStore.Video.Media.EXTERNAL_CONTENT_URI);
+        collections.add(MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+        collections.add(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI);
+
+        for (Uri col : collections) {
+            Uri match = queryMediaStoreByPathOrName(resolver, col, filePath, displayName, size);
+            if (match != null) {
+                return match;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Intenta disparar el diálogo OFICIAL nativo de Android (MediaStore.createDeleteRequest:
+     * "¿Deseas permitir que Mi Bóveda borre este archivo?" con Rechazar / Permitir).
+     * Si el archivo no es elegible para MediaStore, devuelve requested=false para que la app
+     * use el respaldo minimalista idéntico y borre por SAF.
+     */
+    @PluginMethod
+    public void requestNativeDeleteOriginal(PluginCall call) {
+        final String id = call.getString("id");
+        final String filename = call.getString("filename", null);
+        final Long sizeObj = call.getLong("size", -1L);
+        final long size = sizeObj != null ? sizeObj : -1L;
+
+        final Context context = getContext();
+        final Activity activity = getActivity();
+        if (context == null || activity == null) {
+            JSObject res = new JSObject();
+            res.put("requested", false);
+            res.put("reason", "NO_ACTIVITY");
+            call.resolve(res);
+            return;
+        }
+
+        final Uri srcUri = (id != null && !id.trim().isEmpty()) ? pendingOriginalUris.get(id.trim()) : null;
+        final ContentResolver resolver = context.getContentResolver();
+
+        try {
+            Uri mediaUri = resolveToMediaStoreUri(context, resolver, srcUri, filename, size);
+            if (mediaUri == null) {
+                JSObject res = new JSObject();
+                res.put("requested", false);
+                res.put("reason", "NOT_IN_MEDIASTORE");
+                call.resolve(res);
+                return;
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                PendingIntent pi = null;
+                try {
+                    pi = MediaStore.createDeleteRequest(resolver, Collections.singletonList(mediaUri));
+                } catch (Throwable ex) {
+                    // Fallback: intentar con MediaStore.Files si Downloads/otro fue rechazado
+                    try {
+                        String lastSeg = mediaUri.getLastPathSegment();
+                        if (lastSeg != null && lastSeg.matches("\\d+")) {
+                            Uri filesUri = ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), Long.parseLong(lastSeg));
+                            pi = MediaStore.createDeleteRequest(resolver, Collections.singletonList(filesUri));
+                        }
+                    } catch (Throwable ignored) {}
+                }
+
+                if (pi != null) {
+                    IntentSender sender = pi.getIntentSender();
+                    try {
+                        activity.startIntentSenderForResult(sender, 2002, null, 0, 0, 0, null);
+                        if (id != null && !id.trim().isEmpty()) {
+                            Uri removed = pendingOriginalUris.remove(id.trim());
+                            if (removed != null) {
+                                try {
+                                    resolver.releasePersistableUriPermission(
+                                        removed,
+                                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                    );
+                                } catch (Exception ignored) {}
+                            }
+                        }
+                        JSObject res = new JSObject();
+                        res.put("requested", true);
+                        res.put("method", "mediastore_dialog");
+                        call.resolve(res);
+                        return;
+                    } catch (Throwable sendErr) {
+                        JSObject res = new JSObject();
+                        res.put("requested", false);
+                        res.put("reason", "SEND_FAILED");
+                        call.resolve(res);
+                        return;
+                    }
+                }
+            } else {
+                // Android 10 o anterior: delete directo o RecoverableSecurityException
+                try {
+                    int rows = resolver.delete(mediaUri, null, null);
+                    if (rows > 0) {
+                        if (id != null && !id.trim().isEmpty()) {
+                            pendingOriginalUris.remove(id.trim());
+                        }
+                        JSObject res = new JSObject();
+                        res.put("requested", true);
+                        res.put("deleted", true);
+                        res.put("method", "direct");
+                        call.resolve(res);
+                        return;
+                    }
+                } catch (SecurityException se) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && se instanceof RecoverableSecurityException) {
+                        RecoverableSecurityException rse = (RecoverableSecurityException) se;
+                        IntentSender sender = rse.getUserAction().getActionIntent().getIntentSender();
+                        activity.startIntentSenderForResult(sender, 2002, null, 0, 0, 0, null);
+                        if (id != null && !id.trim().isEmpty()) {
+                            pendingOriginalUris.remove(id.trim());
+                        }
+                        JSObject res = new JSObject();
+                        res.put("requested", true);
+                        res.put("method", "recoverable_dialog");
+                        call.resolve(res);
+                        return;
+                    }
+                } catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
+
+        JSObject res = new JSObject();
+        res.put("requested", false);
+        res.put("reason", "UNSUPPORTED_BY_MEDIASTORE");
         call.resolve(res);
     }
 

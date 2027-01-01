@@ -134,14 +134,13 @@ export const ImportVaultView: React.FC<ImportVaultViewProps> = ({
       }
 
       // En Android nativo: solicitar inmediatamente la confirmación oficial del sistema para borrar los originales
-      const mediaItemsToDelete = newRecords
-        .filter((it) => it.category === 'photo' || it.category === 'video' || it.category === 'audio')
-        .map((it) => ({
-          filename: it.name,
-          size: it.size,
-          lastModified: it.lastModified,
-          mimeType: it.mimeType,
-        }));
+      // (fotos, videos, audios, documentos, APKs y otros archivos indexados en MediaStore)
+      const mediaItemsToDelete = newRecords.map((it) => ({
+        filename: it.name,
+        size: it.size,
+        lastModified: it.lastModified,
+        mimeType: it.mimeType,
+      }));
 
       let handledNatively = false;
       if (isNativeApp() && mediaItemsToDelete.length > 0) {

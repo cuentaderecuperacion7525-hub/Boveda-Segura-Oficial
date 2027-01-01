@@ -3,15 +3,15 @@
   "releaseDate": "1 de enero de 2027",
   "novedades": [
     {
-      "titulo": "Opción para borrar el archivo original al guardarlo en Otros archivos",
-      "descripcion": "Al terminar de cifrar un archivo grande (.zip, .rar, etc.) en la bóveda, ahora aparece un aviso preguntando si deseas eliminar el archivo original del teléfono para liberar espacio y mantenerlo privado. Si Android bloquea el borrado directo en esa carpeta, muestra un botón para abrir Archivos y borrarlo manualmente."
+      "titulo": "Diálogo nativo de Android para borrar originales en todas las categorías",
+      "descripcion": "Ahora Fotos, Videos, Música, Documentos, APKs y Otros archivos (incluidos los archivos grandes .zip/.rar) solicitan primero el diálogo oficial nativo de Android (Rechazar / Permitir) mediante MediaStore.createDeleteRequest para eliminar el archivo original del teléfono. Si Android restringe ese diálogo para algún archivo no multimedia, se muestra una confirmación minimalista con el mismo diseño limpio (Rechazar / Permitir)."
     }
   ],
   "cambios": [
     {
-      "titulo": "Opción para borrar el archivo original al guardarlo en Otros archivos",
-      "texto": "Al terminar de cifrar un archivo grande (.zip, .rar, etc.) en la bóveda, ahora aparece un aviso preguntando si deseas eliminar el archivo original del teléfono para liberar espacio y mantenerlo privado. Si Android bloquea el borrado directo en esa carpeta, muestra un botón para abrir Archivos y borrarlo manualmente.",
-      "descripcion": "Al terminar de cifrar un archivo grande (.zip, .rar, etc.) en la bóveda, ahora aparece un aviso preguntando si deseas eliminar el archivo original del teléfono para liberar espacio y mantenerlo privado. Si Android bloquea el borrado directo en esa carpeta, muestra un botón para abrir Archivos y borrarlo manualmente."
+      "titulo": "Diálogo nativo de Android para borrar originales en todas las categorías",
+      "texto": "Ahora Fotos, Videos, Música, Documentos, APKs y Otros archivos (incluidos los archivos grandes .zip/.rar) solicitan primero el diálogo oficial nativo de Android (Rechazar / Permitir) mediante MediaStore.createDeleteRequest para eliminar el archivo original del teléfono. Si Android restringe ese diálogo para algún archivo no multimedia, se muestra una confirmación minimalista con el mismo diseño limpio (Rechazar / Permitir).",
+      "descripcion": "Ahora Fotos, Videos, Música, Documentos, APKs y Otros archivos (incluidos los archivos grandes .zip/.rar) solicitan primero el diálogo oficial nativo de Android (Rechazar / Permitir) mediante MediaStore.createDeleteRequest para eliminar el archivo original del teléfono. Si Android restringe ese diálogo para algún archivo no multimedia, se muestra una confirmación minimalista con el mismo diseño limpio (Rechazar / Permitir)."
     }
   ]
 }

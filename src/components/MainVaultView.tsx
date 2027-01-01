@@ -88,6 +88,7 @@ import {
   exportLargeFileEncryptedBackup,
   importLargeFileEncryptedBackup,
   decryptAndExportLargeFile,
+  requestNativeDeleteOriginalLargeFile,
   deleteOriginalLargeFile,
   discardOriginalLargeFileRef,
   LargeFileProgress,
@@ -1362,13 +1363,21 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       if (activeCategory === null) {
         openCategory('other');
       }
-      setDeleteOriginalFailed(false);
-      setPendingDeleteOriginal({
-        id: result.id,
-        name: result.name,
-        size: result.size,
-        canDelete: result.canDeleteOriginal,
-      });
+      // Intentar primero el diálogo OFICIAL nativo de Android (Rechazar / Permitir)
+      const nativeDel = await requestNativeDeleteOriginalLargeFile(result.id, result.name, result.size);
+      if (nativeDel.requested) {
+        if (nativeDel.deleted) {
+          showToast('Archivo original eliminado del teléfono', 'success');
+        }
+      } else {
+        setDeleteOriginalFailed(false);
+        setPendingDeleteOriginal({
+          id: result.id,
+          name: result.name,
+          size: result.size,
+          canDelete: result.canDeleteOriginal,
+        });
+      }
     } catch (err: any) {
       console.error('Error cifrando archivo grande:', err);
       showToast(err?.message || 'No se pudo cifrar el archivo seleccionado', 'error');
@@ -1642,9 +1651,12 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         }
       }
 
-      const mediaRecords = newRecords.filter((r) => r.category === 'photo' || r.category === 'video' || r.category === 'audio');
+      const mediaRecords = newRecords;
       if (mediaRecords.length > 0) {
-        setRecentImportedItems(mediaRecords.map((r) => ({ name: r.name, size: r.size })));
+        const onlyReminderMedia = newRecords.filter((r) => r.category === 'photo' || r.category === 'video' || r.category === 'audio');
+        if (onlyReminderMedia.length > 0) {
+          setRecentImportedItems(onlyReminderMedia.map((r) => ({ name: r.name, size: r.size })));
+        }
 
         let handledNatively = false;
         if (isNativeApp()) {
@@ -1660,8 +1672,8 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
           }
         }
 
-        if (!handledNatively && !isNativeApp()) {
-          setImportedCountForReminder(mediaRecords.length);
+        if (!handledNatively && !isNativeApp() && onlyReminderMedia.length > 0) {
+          setImportedCountForReminder(onlyReminderMedia.length);
         }
       }
     } else {
@@ -2302,14 +2314,25 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
               if (largeImported && largeImported.id) {
                 setActiveCategory('other');
                 setActiveTab('other');
-                setDeleteOriginalFailed(false);
-                setPendingDeleteOriginal({
-                  id: largeImported.id,
-                  name: largeImported.name,
-                  size: largeImported.size,
-                  canDelete: largeImported.canDeleteOriginal,
-                });
                 setActiveSubfolder('General');
+                const nativeDel = await requestNativeDeleteOriginalLargeFile(
+                  largeImported.id,
+                  largeImported.name,
+                  largeImported.size
+                );
+                if (nativeDel.requested) {
+                  if (nativeDel.deleted) {
+                    showToast('Archivo original eliminado del teléfono', 'success');
+                  }
+                } else {
+                  setDeleteOriginalFailed(false);
+                  setPendingDeleteOriginal({
+                    id: largeImported.id,
+                    name: largeImported.name,
+                    size: largeImported.size,
+                    canDelete: largeImported.canDeleteOriginal,
+                  });
+                }
                 return;
               }
 
@@ -4966,10 +4989,11 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         onClose={() => setImportedCountForReminder(0)}
       />
 
-      {/* Delete original large file from phone confirmation modal */}
+      {/* Fallback dialog matching Android's native PermissionActivity ("Rechazar / Permitir")
+          — shown ONLY when Android refuses MediaStore.createDeleteRequest for a non-media file */}
       {pendingDeleteOriginal && (
         <div
-          className="fixed inset-0 z-[65] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 select-none"
+          className="fixed inset-0 z-[65] bg-black/75 flex items-center justify-center p-6 select-none"
           onClick={() => {
             if (!isDeletingOriginal) {
               discardOriginalLargeFileRef(pendingDeleteOriginal.id).catch(() => {});
@@ -4979,54 +5003,53 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
           }}
         >
           <div
-            className="w-full max-w-md bg-[#0a121d] border border-slate-700/80 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95"
+            className="w-full max-w-[320px] bg-[#1a1f24] rounded-[28px] px-6 pt-6 pb-4 shadow-2xl space-y-6 animate-in fade-in zoom-in-95"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-400 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-6 h-6" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-base font-bold text-white leading-snug">
-                  ¿Deseas eliminar el archivo original del teléfono?
-                </h3>
-                <p className="text-xs text-emerald-400 mt-0.5 font-medium">
-                  Ya quedó cifrado y guardado dentro de tu bóveda.
-                </p>
-              </div>
-            </div>
+            <h3 className="text-[20px] font-normal text-[#e3e6ea] leading-[1.3]">
+              {!deleteOriginalFailed
+                ? '¿Deseas permitir que Mi Bóveda borre este archivo?'
+                : 'No se pudo borrar automáticamente'}
+            </h3>
 
-            <div className="bg-slate-900/70 border border-slate-700/70 rounded-2xl p-3.5 flex items-center gap-3">
-              <Archive className="w-5 h-5 text-indigo-300 shrink-0" />
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-white truncate">
+            <div className="flex flex-col items-center justify-center py-2 space-y-2.5 text-center">
+              <div className="w-24 h-28 rounded-2xl bg-[#272e36] border border-white/10 flex flex-col items-center justify-center gap-2 shadow-inner">
+                <Archive className="w-10 h-10 text-indigo-300" />
+                <span className="text-[10px] font-medium text-slate-300 uppercase tracking-wider px-2 truncate max-w-full">
+                  {pendingDeleteOriginal.name.includes('.')
+                    ? pendingDeleteOriginal.name.split('.').pop()?.slice(0, 6)
+                    : 'FILE'}
+                </span>
+              </div>
+              <div className="max-w-full px-2">
+                <p className="text-xs text-[#c7cdd4] truncate font-medium">
                   {pendingDeleteOriginal.name}
                 </p>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="text-[11px] text-[#8d96a0] mt-0.5">
                   {formatSize(pendingDeleteOriginal.size || 0)}
                 </p>
               </div>
+              {deleteOriginalFailed && (
+                <p className="text-[11px] text-amber-300/90 leading-snug pt-1">
+                  Android restringe el borrado directo en esa carpeta. Ábrela en Archivos para quitarlo manualmente.
+                </p>
+              )}
             </div>
 
-            {!deleteOriginalFailed ? (
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Si eliminas la copia original de tu teléfono, liberarás{' '}
-                <strong className="text-white">{formatSize(pendingDeleteOriginal.size || 0)}</strong>{' '}
-                y el archivo solo quedará accesible dentro de tu bóveda.
-              </p>
-            ) : (
-              <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 space-y-1.5 text-xs text-amber-100">
-                <div className="flex items-center gap-2 font-bold text-amber-300">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>Android no permitió borrarlo automáticamente</span>
-                </div>
-                <p className="text-[11px] text-amber-100/85 leading-relaxed">
-                  La carpeta donde estaba el archivo bloquea el borrado directo. Tu archivo ya está seguro en la bóveda; pulsa el botón de abajo para abrir Archivos y borrarlo manualmente.
-                </p>
-              </div>
-            )}
+            <div className="flex items-center justify-end gap-5 pt-1">
+              <button
+                type="button"
+                disabled={isDeletingOriginal}
+                onClick={() => {
+                  discardOriginalLargeFileRef(pendingDeleteOriginal.id).catch(() => {});
+                  setPendingDeleteOriginal(null);
+                  setDeleteOriginalFailed(false);
+                }}
+                className="py-2 px-2 text-[14px] font-medium text-[#e3e6ea] hover:opacity-80 disabled:opacity-50 transition-opacity"
+              >
+                {deleteOriginalFailed ? 'Cerrar' : 'Rechazar'}
+              </button>
 
-            <div className="flex flex-col gap-2 pt-1">
               {!deleteOriginalFailed ? (
                 <button
                   type="button"
@@ -5046,12 +5069,9 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                       setIsDeletingOriginal(false);
                     }
                   }}
-                  className="w-full py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors shadow-lg shadow-rose-900/30"
+                  className="py-2 px-2 text-[14px] font-medium text-[#e3e6ea] hover:opacity-80 disabled:opacity-50 transition-opacity"
                 >
-                  <Trash2 className="w-4 h-4" />
-                  <span>
-                    {isDeletingOriginal ? 'Eliminando del teléfono...' : 'Sí, eliminar del teléfono'}
-                  </span>
+                  {isDeletingOriginal ? 'Borrando...' : 'Permitir'}
                 </button>
               ) : (
                 <button
@@ -5061,25 +5081,11 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                     setPendingDeleteOriginal(null);
                     setDeleteOriginalFailed(false);
                   }}
-                  className="w-full py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-900/20"
+                  className="py-2 px-2 text-[14px] font-medium text-[#9ecbff] hover:opacity-80 transition-opacity"
                 >
-                  <Folder className="w-4 h-4" />
-                  <span>Abrir Archivos / Descargas</span>
+                  Abrir Archivos
                 </button>
               )}
-
-              <button
-                type="button"
-                disabled={isDeletingOriginal}
-                onClick={() => {
-                  discardOriginalLargeFileRef(pendingDeleteOriginal.id).catch(() => {});
-                  setPendingDeleteOriginal(null);
-                  setDeleteOriginalFailed(false);
-                }}
-                className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 text-xs font-semibold transition-colors"
-              >
-                {deleteOriginalFailed ? 'Cerrar' : 'No, conservar en el teléfono'}
-              </button>
             </div>
           </div>
         </div>

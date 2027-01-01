@@ -51,6 +51,11 @@ interface VaultLargeFilePluginInterface {
     newKeyBase64: string;
   }): Promise<{ reencrypted: number; failed: number; total: number }>;
   deleteLargeFiles(options: { fileNames: string[] }): Promise<{ deleted: number }>;
+  requestNativeDeleteOriginal(options: {
+    id: string;
+    filename?: string;
+    size?: number;
+  }): Promise<{ requested: boolean; deleted?: boolean; method?: string; reason?: string }>;
   deleteOriginalPickedFile(options: { id: string }): Promise<{ deleted: boolean; reason?: string }>;
   clearPendingOriginalUri(options: { id: string }): Promise<{ cleared: boolean }>;
   clearAllLargeFiles(): Promise<{ deleted: number }>;
@@ -258,6 +263,25 @@ export async function reencryptAllNativeLargeFiles(
     setTimeout(() => {
       (window as any).__isProcessingBackup = false;
     }, 600);
+  }
+}
+
+export async function requestNativeDeleteOriginalLargeFile(
+  id: string,
+  filename?: string,
+  size?: number
+): Promise<{ requested: boolean; deleted?: boolean; method?: string; reason?: string }> {
+  if (!isNativeLargeFileSupported() || !id) {
+    return { requested: false, reason: 'UNSUPPORTED' };
+  }
+  beginNativePicker();
+  try {
+    return await VaultLargeFile.requestNativeDeleteOriginal({ id, filename, size });
+  } catch (err) {
+    console.warn('Error requesting native MediaStore delete dialog:', err);
+    return { requested: false, reason: 'FAILED' };
+  } finally {
+    endNativePicker();
   }
 }
 
