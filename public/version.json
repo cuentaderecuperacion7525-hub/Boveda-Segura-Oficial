@@ -1,8 +1,8 @@
 {
-  "version": "1.0.43",
-  "version_name": "1.0.43",
-  "buildNumber": 2043,
-  "version_code": 2043,
+  "version": "1.0.44",
+  "version_name": "1.0.44",
+  "buildNumber": 2044,
+  "version_code": 2044,
   "download_url": "https://github.com/cuentaderecuperacion7525-hub/Boveda-Segura-Oficial/releases/latest/download/Boveda-Calculadora.apk",
   "fecha": "2027-01-01",
   "novedades": [
@@ -13,7 +13,7 @@
   ],
   "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "La ventana de confirmación para eliminar archivos ahora aparece centrada en la pantalla."
+    "Diálogo de eliminación centrado en pantalla: Se centró vertical y horizontalmente la ventana de confirmación para eliminar archivos (estilo One UI modo oscuro), manteniendo los colores, textos y botones."
   ],
   "mandatory": false
 }
