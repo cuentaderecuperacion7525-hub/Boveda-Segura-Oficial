@@ -1,8 +1,8 @@
 {
-  "version": "1.0.39",
-  "version_name": "1.0.39",
-  "buildNumber": 2039,
-  "version_code": 2039,
+  "version": "1.0.40",
+  "version_name": "1.0.40",
+  "buildNumber": 2040,
+  "version_code": 2040,
   "download_url": "https://github.com/cuentaderecuperacion7525-hub/Boveda-Segura-Oficial/releases/latest/download/Boveda-Calculadora.apk",
   "fecha": "2027-01-01",
   "novedades": [
@@ -13,7 +13,7 @@
   ],
   "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "Corrección de compilación nativa en VaultLargeFilePlugin para generar el APK correctamente en GitHub Actions."
+    "Corrección de compilación nativa de archivos grandes: Se corrigió el error de compilación en el módulo nativo de archivos grandes (VaultLargeFilePlugin) que impedía generar el APK en GitHub Actions, reemplazando dos llamadas incompatibles a JSObject.getLong por optLong."
   ],
   "mandatory": false
 }
