@@ -1,21 +1,19 @@
 {
-  "version": "1.0.38",
-  "version_name": "1.0.38",
-  "buildNumber": 2038,
-  "version_code": 2038,
+  "version": "1.0.39",
+  "version_name": "1.0.39",
+  "buildNumber": 2039,
+  "version_code": 2039,
   "download_url": "https://github.com/cuentaderecuperacion7525-hub/Boveda-Segura-Oficial/releases/latest/download/Boveda-Calculadora.apk",
   "fecha": "2027-01-01",
   "novedades": [
     {
-      "titulo": "Estabilidad reforzada al crear y restaurar copias de seguridad",
-      "descripcion": "Se corrigieron cierres inesperados por falta de memoria o bloqueo automático durante la generación y restauración de respaldos generales y archivos grandes (.bovedafile). Ahora la restauración limita el uso de RAM por lotes, la escritura en Descargas se realiza en segundo plano con búfer de 128 KB y la bóveda permanece abierta mientras se procesa el respaldo o se pide el PIN."
+      "titulo": "Corrección de compilación nativa de archivos grandes",
+      "descripcion": "Se corrigió el error de compilación en el módulo nativo de archivos grandes (VaultLargeFilePlugin) que impedía generar el APK en GitHub Actions, reemplazando dos llamadas incompatibles a JSObject.getLong por optLong."
     }
   ],
   "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "Estabilidad reforzada al crear y restaurar copias de seguridad: Límite de RAM por lotes (8 MB / 5 archivos) al restaurar respaldos generales para evitar cierres por memoria.",
-    "Escritura nativa en segundo plano: Guardado de copias en Descargas con búfer de 128 KB y limpieza automática de archivos temporales si ocurre un error.",
-    "Protección contra bloqueo automático: La bóveda no se cierra mientras se genera o restaura un respaldo general, un archivo grande (.bovedafile) o al ingresar el PIN de la copia."
+    "Corrección de compilación nativa en VaultLargeFilePlugin para generar el APK correctamente en GitHub Actions."
   ],
   "mandatory": false
 }

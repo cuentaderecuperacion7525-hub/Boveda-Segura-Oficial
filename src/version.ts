@@ -11,15 +11,13 @@ export interface VersionInfo {
   mandatory?: boolean;
 }
 
-export const APP_VERSION = '1.0.38';
+export const APP_VERSION = '1.0.39';
 export const CURRENT_APP_VERSION = APP_VERSION;
-export const CURRENT_BUILD_NUMBER = 2038;
+export const CURRENT_BUILD_NUMBER = 2039;
 export const CURRENT_RELEASE_DATE = '1 de enero de 2027';
 
 export const CURRENT_CHANGELOG: string[] = [
-  'Estabilidad reforzada al crear y restaurar copias de seguridad: Límite de RAM por lotes (8 MB / 5 archivos) al restaurar respaldos generales para evitar cierres por memoria.',
-  'Escritura nativa en segundo plano: Guardado de copias en Descargas con búfer de 128 KB y limpieza automática de archivos temporales si ocurre un error.',
-  'Protección contra bloqueo automático: La bóveda no se cierra mientras se genera o restaura un respaldo general, un archivo grande (.bovedafile) o al ingresar el PIN de la copia.',
+  'Corrección de compilación nativa en VaultLargeFilePlugin para generar el APK correctamente en GitHub Actions.',
 ];
 
 export const APP_VERSION_METADATA: VersionInfo = {

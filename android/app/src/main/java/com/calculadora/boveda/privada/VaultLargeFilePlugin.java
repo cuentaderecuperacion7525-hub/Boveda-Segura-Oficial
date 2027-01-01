@@ -252,7 +252,7 @@ public class VaultLargeFilePlugin extends Plugin {
                 SecretKeySpec secretKey = decodeKey(keyBase64);
                 JSObject uriMeta = queryUriMetadata(srcUri);
                 String originalName = uriMeta.getString("name", "archivo");
-                long knownSize = uriMeta.getLong("size", -1L);
+                long knownSize = uriMeta.optLong("size", -1L);
                 String mimeType = uriMeta.getString("mimeType", "application/octet-stream");
 
                 long now = System.currentTimeMillis();
@@ -576,7 +576,7 @@ public class VaultLargeFilePlugin extends Plugin {
             try {
                 SecretKeySpec vaultKey = decodeKey(keyBase64);
                 JSObject uriMeta = queryUriMetadata(srcUri);
-                long totalBytes = uriMeta.getLong("size", -1L);
+                long totalBytes = uriMeta.optLong("size", -1L);
                 String pickedName = uriMeta.getString("name", "respaldo.bovedafile");
 
                 ContentResolver resolver = getContext().getContentResolver();
