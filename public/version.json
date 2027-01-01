@@ -1,8 +1,8 @@
 {
-  "version": "1.0.41",
-  "version_name": "1.0.41",
-  "buildNumber": 2041,
-  "version_code": 2041,
+  "version": "1.0.42",
+  "version_name": "1.0.42",
+  "buildNumber": 2042,
+  "version_code": 2042,
   "download_url": "https://github.com/cuentaderecuperacion7525-hub/Boveda-Segura-Oficial/releases/latest/download/Boveda-Calculadora.apk",
   "fecha": "2027-01-01",
   "novedades": [
@@ -13,8 +13,7 @@
   ],
   "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "Otros archivos (grandes y pequeños), Documentos y APKs ahora invocan el mismo diálogo oficial nativo de Android (Rechazar / Permitir) tras guardarse en la bóveda.",
-    "Respaldo visual minimalista con diseño Rechazar / Permitir únicamente cuando Android no permite abrir su diálogo nativo para ese tipo de archivo."
+    "Diálogo nativo de Android para borrar originales en todas las categorías: Ahora Fotos, Videos, Música, Documentos, APKs y Otros archivos (incluidos los archivos grandes .zip/.rar) solicitan primero el diálogo oficial nativo de Android (Rechazar / Permitir) mediante MediaStore.createDeleteRequest para eliminar el archivo original del teléfono. Si Android restringe ese diálogo para algún archivo no multimedia, se muestra una confirmación minimalista con el mismo diseño limpio (Rechazar / Permitir)."
   ],
   "mandatory": false
 }
