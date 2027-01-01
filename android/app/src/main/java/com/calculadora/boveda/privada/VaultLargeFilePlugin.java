@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import androidx.activity.result.ActivityResult;
@@ -31,7 +32,9 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import javax.crypto.Cipher;
@@ -69,6 +72,7 @@ public class VaultLargeFilePlugin extends Plugin {
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final SecureRandom secureRandom = new SecureRandom();
+    private final Map<String, Uri> pendingOriginalUris = new ConcurrentHashMap<>();
 
     private File getStorageDir() {
         File dir = new File(getContext().getFilesDir(), STORAGE_DIR_NAME);
@@ -216,6 +220,29 @@ public class VaultLargeFilePlugin extends Plugin {
         meta.put("name", displayName);
         meta.put("size", size);
         meta.put("mimeType", mimeType);
+
+        boolean canDelete = false;
+        Cursor flagCursor = null;
+        try {
+            if (DocumentsContract.isDocumentUri(getContext(), uri)) {
+                flagCursor = resolver.query(uri, new String[] { DocumentsContract.Document.COLUMN_FLAGS }, null, null, null);
+                if (flagCursor != null && flagCursor.moveToFirst()) {
+                    int flagIdx = flagCursor.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS);
+                    if (flagIdx >= 0 && !flagCursor.isNull(flagIdx)) {
+                        int flags = flagCursor.getInt(flagIdx);
+                        canDelete = (flags & DocumentsContract.Document.FLAG_SUPPORTS_DELETE) != 0;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (flagCursor != null) {
+                try {
+                    flagCursor.close();
+                } catch (Exception ignored) {}
+            }
+        }
+        meta.put("canDeleteOriginal", canDelete);
         return meta;
     }
 
@@ -229,7 +256,7 @@ public class VaultLargeFilePlugin extends Plugin {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         startActivityForResult(call, intent, "handlePickAndEncryptResult");
     }
 
@@ -254,6 +281,7 @@ public class VaultLargeFilePlugin extends Plugin {
                 String originalName = uriMeta.getString("name", "archivo");
                 long knownSize = uriMeta.optLong("size", -1L);
                 String mimeType = uriMeta.getString("mimeType", "application/octet-stream");
+                boolean canDeleteOriginal = uriMeta.optBoolean("canDeleteOriginal", false);
 
                 long now = System.currentTimeMillis();
                 String itemId = "large_" + now + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
@@ -345,6 +373,16 @@ public class VaultLargeFilePlugin extends Plugin {
                 }
                 partFile = null;
 
+                // Guardar temporalmente el URI exacto para permitir borrar el original solo si el usuario confirma
+                pendingOriginalUris.clear();
+                pendingOriginalUris.put(itemId, srcUri);
+                try {
+                    getContext().getContentResolver().takePersistableUriPermission(
+                        srcUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    );
+                } catch (Exception ignored) {}
+
                 emitProgress("encrypt", itemId, originalName, bytesDone, bytesDone, lastEmitRef, true);
 
                 JSObject res = new JSObject();
@@ -357,6 +395,7 @@ public class VaultLargeFilePlugin extends Plugin {
                 res.put("timestamp", now);
                 res.put("album", album != null && !album.trim().isEmpty() ? album.trim() : "General");
                 res.put("category", category != null && !category.trim().isEmpty() ? category.trim() : "other");
+                res.put("canDeleteOriginal", canDeleteOriginal);
                 call.resolve(res);
             } catch (OutOfMemoryError oom) {
                 if (partFile != null && partFile.exists()) {
@@ -1127,6 +1166,83 @@ public class VaultLargeFilePlugin extends Plugin {
                 call.reject(e.getMessage() != null ? e.getMessage() : "Error al re-cifrar los archivos grandes.");
             }
         });
+    }
+
+    @PluginMethod
+    public void deleteOriginalPickedFile(PluginCall call) {
+        final String id = call.getString("id");
+        if (id == null || id.trim().isEmpty()) {
+            JSObject res = new JSObject();
+            res.put("deleted", false);
+            res.put("reason", "MISSING_ID");
+            call.resolve(res);
+            return;
+        }
+        final Uri targetUri = pendingOriginalUris.remove(id.trim());
+        if (targetUri == null) {
+            JSObject res = new JSObject();
+            res.put("deleted", false);
+            res.put("reason", "URI_NOT_FOUND");
+            call.resolve(res);
+            return;
+        }
+        executor.execute(() -> {
+            boolean deleted = false;
+            String reason = "PROVIDER_DENIED";
+            try {
+                ContentResolver resolver = getContext().getContentResolver();
+                if (DocumentsContract.isDocumentUri(getContext(), targetUri)) {
+                    try {
+                        deleted = DocumentsContract.deleteDocument(resolver, targetUri);
+                    } catch (Throwable docErr) {
+                        deleted = false;
+                    }
+                }
+                if (!deleted) {
+                    try {
+                        int rows = resolver.delete(targetUri, null, null);
+                        deleted = rows > 0;
+                    } catch (Throwable delErr) {
+                        deleted = false;
+                    }
+                }
+                if (deleted) {
+                    reason = "OK";
+                }
+                try {
+                    resolver.releasePersistableUriPermission(
+                        targetUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    );
+                } catch (Exception ignored) {}
+            } catch (Throwable e) {
+                deleted = false;
+                reason = "PROVIDER_DENIED";
+            }
+            JSObject res = new JSObject();
+            res.put("deleted", deleted);
+            res.put("reason", reason);
+            call.resolve(res);
+        });
+    }
+
+    @PluginMethod
+    public void clearPendingOriginalUri(PluginCall call) {
+        String id = call.getString("id");
+        if (id != null && !id.trim().isEmpty()) {
+            Uri removed = pendingOriginalUris.remove(id.trim());
+            if (removed != null) {
+                try {
+                    getContext().getContentResolver().releasePersistableUriPermission(
+                        removed,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    );
+                } catch (Exception ignored) {}
+            }
+        }
+        JSObject res = new JSObject();
+        res.put("cleared", true);
+        call.resolve(res);
     }
 
     @PluginMethod

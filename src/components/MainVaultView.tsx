@@ -80,7 +80,7 @@ import { PhotoViewerModal, DecryptedVaultItem } from './PhotoViewerModal';
 import { CameraCaptureModal } from './CameraCaptureModal';
 import { DeleteGalleryReminderModal } from './DeleteGalleryReminderModal';
 import { CreateFolderModal, MoveToFolderModal, RenameFolderModal } from './FolderModals';
-import { isNativeApp, requestNativeBatchGalleryDeletion, exportVaultItemToDevice, getNativeDeviceStorage } from '../services/nativeVaultBridge';
+import { isNativeApp, requestNativeBatchGalleryDeletion, exportVaultItemToDevice, getNativeDeviceStorage, openNativeFileManager } from '../services/nativeVaultBridge';
 import {
   isNativeLargeFileSupported,
   addLargeFileProgressListener,
@@ -88,6 +88,8 @@ import {
   exportLargeFileEncryptedBackup,
   importLargeFileEncryptedBackup,
   decryptAndExportLargeFile,
+  deleteOriginalLargeFile,
+  discardOriginalLargeFileRef,
   LargeFileProgress,
 } from '../services/largeFileService';
 import { ImportVaultView } from './ImportVaultView';
@@ -487,6 +489,14 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
   const [backupPasswordConfirm, setBackupPasswordConfirm] = useState<string>('');
   const [showBackupPassword, setShowBackupPassword] = useState<boolean>(false);
   const [backupPasswordError, setBackupPasswordError] = useState<string>('');
+  const [pendingDeleteOriginal, setPendingDeleteOriginal] = useState<{
+    id: string;
+    name: string;
+    size: number;
+    canDelete?: boolean;
+  } | null>(null);
+  const [isDeletingOriginal, setIsDeletingOriginal] = useState<boolean>(false);
+  const [deleteOriginalFailed, setDeleteOriginalFailed] = useState<boolean>(false);
   const [isCameraOpen, setIsCameraOpen] = useState<boolean>(false);
   const [cameraInitialMode, setCameraInitialMode] = useState<'photo' | 'video'>('photo');
   const [isWhatsAppFabOpen, setIsWhatsAppFabOpen] = useState<boolean>(false);
@@ -864,6 +874,19 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       }, 98);
     }
   }, [backupPasswordModal]);
+
+  useEffect(() => {
+    if (pendingDeleteOriginal) {
+      return registerBackHandler('main_delete_original_modal', () => {
+        if (!isDeletingOriginal) {
+          discardOriginalLargeFileRef(pendingDeleteOriginal.id).catch(() => {});
+          setPendingDeleteOriginal(null);
+          setDeleteOriginalFailed(false);
+        }
+        return true;
+      }, 97);
+    }
+  }, [pendingDeleteOriginal, isDeletingOriginal]);
 
   useEffect(() => {
     if (activeLargeFileItem) {
@@ -1339,6 +1362,13 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       if (activeCategory === null) {
         openCategory('other');
       }
+      setDeleteOriginalFailed(false);
+      setPendingDeleteOriginal({
+        id: result.id,
+        name: result.name,
+        size: result.size,
+        canDelete: result.canDeleteOriginal,
+      });
     } catch (err: any) {
       console.error('Error cifrando archivo grande:', err);
       showToast(err?.message || 'No se pudo cifrar el archivo seleccionado', 'error');
@@ -2266,6 +2296,21 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                 if (shouldShowReminder && !isNativeApp()) {
                   setImportedCountForReminder(media.length);
                 }
+              }
+
+              const largeImported = imported.find((i) => i.isNativeLargeFile && i.id);
+              if (largeImported && largeImported.id) {
+                setActiveCategory('other');
+                setActiveTab('other');
+                setDeleteOriginalFailed(false);
+                setPendingDeleteOriginal({
+                  id: largeImported.id,
+                  name: largeImported.name,
+                  size: largeImported.size,
+                  canDelete: largeImported.canDeleteOriginal,
+                });
+                setActiveSubfolder('General');
+                return;
               }
 
               // Redirigir a la carpeta correspondiente para que el usuario vea sus fotos recién guardadas
@@ -4920,6 +4965,125 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         onOpenVaultCamera={() => setIsCameraOpen(true)}
         onClose={() => setImportedCountForReminder(0)}
       />
+
+      {/* Delete original large file from phone confirmation modal */}
+      {pendingDeleteOriginal && (
+        <div
+          className="fixed inset-0 z-[65] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 select-none"
+          onClick={() => {
+            if (!isDeletingOriginal) {
+              discardOriginalLargeFileRef(pendingDeleteOriginal.id).catch(() => {});
+              setPendingDeleteOriginal(null);
+              setDeleteOriginalFailed(false);
+            }
+          }}
+        >
+          <div
+            className="w-full max-w-md bg-[#0a121d] border border-slate-700/80 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-400 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-bold text-white leading-snug">
+                  ¿Deseas eliminar el archivo original del teléfono?
+                </h3>
+                <p className="text-xs text-emerald-400 mt-0.5 font-medium">
+                  Ya quedó cifrado y guardado dentro de tu bóveda.
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-slate-900/70 border border-slate-700/70 rounded-2xl p-3.5 flex items-center gap-3">
+              <Archive className="w-5 h-5 text-indigo-300 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-white truncate">
+                  {pendingDeleteOriginal.name}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {formatSize(pendingDeleteOriginal.size || 0)}
+                </p>
+              </div>
+            </div>
+
+            {!deleteOriginalFailed ? (
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Si eliminas la copia original de tu teléfono, liberarás{' '}
+                <strong className="text-white">{formatSize(pendingDeleteOriginal.size || 0)}</strong>{' '}
+                y el archivo solo quedará accesible dentro de tu bóveda.
+              </p>
+            ) : (
+              <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 space-y-1.5 text-xs text-amber-100">
+                <div className="flex items-center gap-2 font-bold text-amber-300">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Android no permitió borrarlo automáticamente</span>
+                </div>
+                <p className="text-[11px] text-amber-100/85 leading-relaxed">
+                  La carpeta donde estaba el archivo bloquea el borrado directo. Tu archivo ya está seguro en la bóveda; pulsa el botón de abajo para abrir Archivos y borrarlo manualmente.
+                </p>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2 pt-1">
+              {!deleteOriginalFailed ? (
+                <button
+                  type="button"
+                  disabled={isDeletingOriginal}
+                  onClick={async () => {
+                    setIsDeletingOriginal(true);
+                    try {
+                      const delRes = await deleteOriginalLargeFile(pendingDeleteOriginal.id);
+                      if (delRes.deleted) {
+                        showToast('Archivo original eliminado del teléfono', 'success');
+                        setPendingDeleteOriginal(null);
+                        setDeleteOriginalFailed(false);
+                      } else {
+                        setDeleteOriginalFailed(true);
+                      }
+                    } finally {
+                      setIsDeletingOriginal(false);
+                    }
+                  }}
+                  className="w-full py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors shadow-lg shadow-rose-900/30"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>
+                    {isDeletingOriginal ? 'Eliminando del teléfono...' : 'Sí, eliminar del teléfono'}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    openNativeFileManager();
+                    setPendingDeleteOriginal(null);
+                    setDeleteOriginalFailed(false);
+                  }}
+                  className="w-full py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-900/20"
+                >
+                  <Folder className="w-4 h-4" />
+                  <span>Abrir Archivos / Descargas</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={isDeletingOriginal}
+                onClick={() => {
+                  discardOriginalLargeFileRef(pendingDeleteOriginal.id).catch(() => {});
+                  setPendingDeleteOriginal(null);
+                  setDeleteOriginalFailed(false);
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 text-xs font-semibold transition-colors"
+              >
+                {deleteOriginalFailed ? 'Cerrar' : 'No, conservar en el teléfono'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Large File Detail & Encrypted Backup Modal */}
       {activeLargeFileItem && (

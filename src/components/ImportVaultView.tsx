@@ -29,7 +29,14 @@ import {
 interface ImportVaultViewProps {
   masterKey: CryptoKey;
   onImportComplete: (
-    importedItems?: { name: string; size: number; category: VaultItemCategory }[],
+    importedItems?: {
+      name: string;
+      size: number;
+      category: VaultItemCategory;
+      id?: string;
+      isNativeLargeFile?: boolean;
+      canDeleteOriginal?: boolean;
+    }[],
     shouldShowReminder?: boolean
   ) => void;
   showToast: (msg: string, type?: 'info' | 'success' | 'alert' | 'error') => void;
@@ -208,7 +215,19 @@ export const ImportVaultView: React.FC<ImportVaultViewProps> = ({
       ]);
 
       showToast(`"${res.name}" cifrado y guardado en Otros archivos`, 'success');
-      onImportComplete([{ name: res.name, size: res.size, category: 'other' }], false);
+      onImportComplete(
+        [
+          {
+            id: res.id,
+            name: res.name,
+            size: res.size,
+            category: 'other',
+            isNativeLargeFile: true,
+            canDeleteOriginal: res.canDeleteOriginal,
+          },
+        ],
+        false
+      );
     } catch (err: any) {
       console.error('Error importing large file:', err);
       showToast(err?.message || 'No se pudo cifrar el archivo seleccionado.', 'error');

@@ -17,7 +17,8 @@ export const CURRENT_BUILD_NUMBER = 2040;
 export const CURRENT_RELEASE_DATE = '1 de enero de 2027';
 
 export const CURRENT_CHANGELOG: string[] = [
-  'Corrección de compilación nativa en VaultLargeFilePlugin para generar el APK correctamente en GitHub Actions.',
+  'Opción para eliminar el archivo original del teléfono después de cifrar archivos grandes en Otros archivos.',
+  'Acceso directo a Archivos / Descargas si Android no permite el borrado automático en la carpeta de origen.',
 ];
 
 export const APP_VERSION_METADATA: VersionInfo = {

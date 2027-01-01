@@ -21,6 +21,7 @@ export interface LargeFileEncryptResult {
   timestamp: number;
   album: string;
   category: string;
+  canDeleteOriginal?: boolean;
 }
 
 interface VaultLargeFilePluginInterface {
@@ -50,6 +51,8 @@ interface VaultLargeFilePluginInterface {
     newKeyBase64: string;
   }): Promise<{ reencrypted: number; failed: number; total: number }>;
   deleteLargeFiles(options: { fileNames: string[] }): Promise<{ deleted: number }>;
+  deleteOriginalPickedFile(options: { id: string }): Promise<{ deleted: boolean; reason?: string }>;
+  clearPendingOriginalUri(options: { id: string }): Promise<{ cleared: boolean }>;
   clearAllLargeFiles(): Promise<{ deleted: number }>;
   getLargeFileInfo(options: { fileName: string }): Promise<{ exists: boolean; encryptedSize: number }>;
   addListener(
@@ -256,6 +259,27 @@ export async function reencryptAllNativeLargeFiles(
       (window as any).__isProcessingBackup = false;
     }, 600);
   }
+}
+
+export async function deleteOriginalLargeFile(
+  id: string
+): Promise<{ deleted: boolean; reason?: string }> {
+  if (!isNativeLargeFileSupported() || !id) {
+    return { deleted: false, reason: 'UNSUPPORTED' };
+  }
+  try {
+    return await VaultLargeFile.deleteOriginalPickedFile({ id });
+  } catch (err) {
+    console.warn('Error deleting original large file from device:', err);
+    return { deleted: false, reason: 'PROVIDER_DENIED' };
+  }
+}
+
+export async function discardOriginalLargeFileRef(id: string): Promise<void> {
+  if (!isNativeLargeFileSupported() || !id) return;
+  try {
+    await VaultLargeFile.clearPendingOriginalUri({ id });
+  } catch {}
 }
 
 export async function clearAllNativeLargeFiles(): Promise<void> {

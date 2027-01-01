@@ -7,13 +7,14 @@
   "fecha": "2027-01-01",
   "novedades": [
     {
-      "titulo": "Corrección de compilación nativa de archivos grandes",
-      "descripcion": "Se corrigió el error de compilación en el módulo nativo de archivos grandes (VaultLargeFilePlugin) que impedía generar el APK en GitHub Actions, reemplazando dos llamadas incompatibles a JSObject.getLong por optLong."
+      "titulo": "Opción para borrar el archivo original al guardarlo en Otros archivos",
+      "descripcion": "Al terminar de cifrar un archivo grande (.zip, .rar, etc.) en la bóveda, ahora aparece un aviso preguntando si deseas eliminar el archivo original del teléfono para liberar espacio y mantenerlo privado. Si Android bloquea el borrado directo en esa carpeta, muestra un botón para abrir Archivos y borrarlo manualmente."
     }
   ],
   "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "Corrección de compilación nativa de archivos grandes: Se corrigió el error de compilación en el módulo nativo de archivos grandes (VaultLargeFilePlugin) que impedía generar el APK en GitHub Actions, reemplazando dos llamadas incompatibles a JSObject.getLong por optLong."
+    "Opción para eliminar el archivo original del teléfono después de cifrar archivos grandes en Otros archivos.",
+    "Acceso directo a Archivos / Descargas si Android no permite el borrado automático en la carpeta de origen."
   ],
   "mandatory": false
 }
