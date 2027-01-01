@@ -1,8 +1,8 @@
 {
-  "version": "1.0.40",
-  "version_name": "1.0.40",
-  "buildNumber": 2040,
-  "version_code": 2040,
+  "version": "1.0.41",
+  "version_name": "1.0.41",
+  "buildNumber": 2041,
+  "version_code": 2041,
   "download_url": "https://github.com/cuentaderecuperacion7525-hub/Boveda-Segura-Oficial/releases/latest/download/Boveda-Calculadora.apk",
   "fecha": "2027-01-01",
   "novedades": [
@@ -13,8 +13,7 @@
   ],
   "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "Opción para eliminar el archivo original del teléfono después de cifrar archivos grandes en Otros archivos.",
-    "Acceso directo a Archivos / Descargas si Android no permite el borrado automático en la carpeta de origen."
+    "Opción para borrar el archivo original al guardarlo en Otros archivos: Al terminar de cifrar un archivo grande (.zip, .rar, etc.) en la bóveda, ahora aparece un aviso preguntando si deseas eliminar el archivo original del teléfono para liberar espacio y mantenerlo privado. Si Android bloquea el borrado directo en esa carpeta, muestra un botón para abrir Archivos y borrarlo manualmente."
   ],
   "mandatory": false
 }
