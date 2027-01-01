@@ -1,19 +1,19 @@
 {
-  "version": "1.0.42",
-  "version_name": "1.0.42",
-  "buildNumber": 2042,
-  "version_code": 2042,
+  "version": "1.0.43",
+  "version_name": "1.0.43",
+  "buildNumber": 2043,
+  "version_code": 2043,
   "download_url": "https://github.com/cuentaderecuperacion7525-hub/Boveda-Segura-Oficial/releases/latest/download/Boveda-Calculadora.apk",
   "fecha": "2027-01-01",
   "novedades": [
     {
-      "titulo": "Diálogo nativo de Android para borrar originales en todas las categorías",
-      "descripcion": "Ahora Fotos, Videos, Música, Documentos, APKs y Otros archivos (incluidos los archivos grandes .zip/.rar) solicitan primero el diálogo oficial nativo de Android (Rechazar / Permitir) mediante MediaStore.createDeleteRequest para eliminar el archivo original del teléfono. Si Android restringe ese diálogo para algún archivo no multimedia, se muestra una confirmación minimalista con el mismo diseño limpio (Rechazar / Permitir)."
+      "titulo": "Diálogo de eliminación centrado en pantalla",
+      "descripcion": "Se centró vertical y horizontalmente la ventana de confirmación para eliminar archivos (estilo One UI modo oscuro), manteniendo los colores, textos y botones."
     }
   ],
   "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "Diálogo nativo de Android para borrar originales en todas las categorías: Ahora Fotos, Videos, Música, Documentos, APKs y Otros archivos (incluidos los archivos grandes .zip/.rar) solicitan primero el diálogo oficial nativo de Android (Rechazar / Permitir) mediante MediaStore.createDeleteRequest para eliminar el archivo original del teléfono. Si Android restringe ese diálogo para algún archivo no multimedia, se muestra una confirmación minimalista con el mismo diseño limpio (Rechazar / Permitir)."
+    "La ventana de confirmación para eliminar archivos ahora aparece centrada en la pantalla."
   ],
   "mandatory": false
 }

@@ -5510,36 +5510,36 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         </div>
       )}
 
-      {/* Batch Delete Confirmation Modal */}
+      {/* Batch Delete Confirmation Modal (Samsung One UI Dark Style) */}
       {showBatchDeleteModal && (
-        <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 select-none">
-          <div className="w-full max-w-xs bg-[#0a121d] border border-slate-800/90 rounded-3xl p-6 shadow-2xl text-center space-y-4 animate-in fade-in zoom-in-95">
-            <div className="w-12 h-12 bg-red-500/10 border border-red-500/20 rounded-2xl flex items-center justify-center mx-auto text-red-400">
-              <Trash2 className="w-6 h-6" />
-            </div>
-            <div>
-              <h4 className="text-base font-bold text-white mb-1">
-                ¿Eliminar {selectedIds.size} elemento{selectedIds.size > 1 ? 's' : ''}?
-              </h4>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Esta acción es irreversible y eliminará permanentemente los archivos seleccionados de tu bóveda cifrada.
-              </p>
-            </div>
-            <div className="flex gap-2 pt-2">
+        <div
+          onClick={() => setShowBatchDeleteModal(false)}
+          className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center px-[12px] select-none"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[420px] bg-[#252527] rounded-[28px] px-6 pt-6 pb-3 text-left font-[system-ui,-apple-system,Roboto,sans-serif] animate-in fade-in zoom-in-95 duration-200"
+          >
+            <h4 className="text-[20px] font-medium text-[#FAFAFA] leading-tight text-left mb-3">
+              ¿Eliminar {selectedIds.size} {selectedIds.size === 1 ? 'elemento' : 'elementos'}?
+            </h4>
+            <p className="text-[16px] font-normal text-[#D0D0D4] leading-[1.45] text-left mb-4">
+              Esta acción es irreversible y eliminará permanentemente los archivos seleccionados de tu bóveda cifrada.
+            </p>
+            <div className="flex w-full items-center">
               <button
                 type="button"
                 onClick={() => setShowBatchDeleteModal(false)}
-                className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+                className="flex-1 h-[48px] bg-transparent text-[#FAFAFA] text-[16px] font-medium rounded-full flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={confirmBatchDelete}
-                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-lg shadow-rose-950/50 transition-colors flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
+                className="flex-1 h-[48px] bg-transparent text-[#FF7A70] text-[16px] font-medium rounded-full flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
               >
-                <Trash2 className="w-4 h-4" />
-                <span>Eliminar ({selectedIds.size})</span>
+                Eliminar
               </button>
             </div>
           </div>
