@@ -7,13 +7,13 @@
   "fecha": "2027-01-01",
   "novedades": [
     {
-      "titulo": "Diseño exacto Android oscuro en la confirmación de borrado",
-      "descripcion": "Se ajustó la ventana de confirmación de eliminación para coincidir exactamente con el diseño Android oscuro enviado: tarjeta #2B2930 redondeada, ícono de papelera centrado, título centrado, mensaje alineado a la izquierda y botones Cancelar (#D0BCFF) y Eliminar (#F2B8B5) a la derecha."
+      "titulo": "Diseño de eliminación unificado en toda la app",
+      "descripcion": "Ahora todos los diálogos de confirmación para eliminar (selección múltiple, visor de fotos/videos, archivos grandes en Otros archivos y Papelera de reciclaje) usan exactamente el mismo diseño Android oscuro de referencia (#2B2930, papelera centrada, título centrado, mensaje a la izquierda y botones Cancelar / Eliminar a la derecha)."
     }
   ],
   "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "Diseño exacto Android oscuro en la confirmación de borrado: Se ajustó la ventana de confirmación de eliminación para coincidir exactamente con el diseño Android oscuro enviado: tarjeta #2B2930 redondeada, ícono de papelera centrado, título centrado, mensaje alineado a la izquierda y botones Cancelar (#D0BCFF) y Eliminar (#F2B8B5) a la derecha."
+    "Unificado el diseño Android oscuro de referencia en TODAS las ventanas de eliminación de la app (fotos, videos, audios, documentos, apps, Otros archivos y Papelera)."
   ],
   "mandatory": false
 }

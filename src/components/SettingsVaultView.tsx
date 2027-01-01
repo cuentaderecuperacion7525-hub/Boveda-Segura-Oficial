@@ -1931,23 +1931,38 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
 
       {/* Modal: Confirmación de Vaciar Papelera Definitivamente */}
       {showEmptyTrashModal && (
-        <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#0e1626] border-2 border-rose-500/60 rounded-3xl p-6 shadow-2xl relative animate-in zoom-in-95 duration-200">
-            <div className="w-12 h-12 rounded-2xl bg-rose-500/15 text-rose-400 flex items-center justify-center mb-3">
-              <Trash2 className="w-6 h-6" />
+        <div
+          onClick={() => {
+            if (!isEmptyingTrash) setShowEmptyTrashModal(false);
+          }}
+          className="fixed inset-0 z-[70] bg-[#0B0B0D]/88 flex items-center justify-center px-6 select-none"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[328px] bg-[#2B2930] rounded-[28px] px-6 pt-6 pb-5 font-[Roboto,system-ui,-apple-system,sans-serif] animate-in fade-in zoom-in-95 duration-200"
+          >
+            <div className="flex justify-center mb-4">
+              <svg
+                className="w-6 h-6 text-[#CAC4D0]"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+              </svg>
             </div>
-            <h3 className="text-base font-bold text-white mb-1.5">
-              ¿Vaciar la papelera definitivamente?
+            <h3 className="text-[24px] font-normal text-[#E6E0E9] leading-[32px] tracking-[-0.01em] text-center mb-4">
+              ¿Eliminar {trashStats.count} {trashStats.count === 1 ? 'elemento' : 'elementos'}?
             </h3>
-            <p className="text-xs text-slate-300 mb-5 leading-relaxed">
-              Esta acción eliminará de forma irreversible <strong>{trashStats.count} elemento(s)</strong> ({formatFileSize(trashStats.totalBytes)}) de tu dispositivo. No podrás recuperarlos.
+            <p className="text-[15px] font-normal text-[#CAC4D0] leading-[22px] text-left mb-6">
+              Esta acción eliminará de forma irreversible {trashStats.count} {trashStats.count === 1 ? 'elemento' : 'elementos'} ({formatFileSize(trashStats.totalBytes)}) de tu dispositivo. No podrás recuperarlos.
             </p>
-            <div className="flex gap-2.5">
+            <div className="flex items-center justify-end gap-6 pt-1">
               <button
                 type="button"
                 disabled={isEmptyingTrash}
                 onClick={() => setShowEmptyTrashModal(false)}
-                className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs transition-colors cursor-pointer"
+                className="h-[40px] px-2 bg-transparent text-[#D0BCFF] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -1955,9 +1970,9 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
                 type="button"
                 disabled={isEmptyingTrash}
                 onClick={handleConfirmEmptyTrash}
-                className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition-all shadow-lg shadow-rose-600/30 active:scale-[0.98] cursor-pointer"
+                className="h-[40px] px-2 bg-transparent text-[#F2B8B5] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity disabled:opacity-50"
               >
-                {isEmptyingTrash ? 'Vaciando...' : 'Sí, Vaciar Todo'}
+                {isEmptyingTrash ? 'Eliminando...' : 'Eliminar'}
               </button>
             </div>
           </div>
@@ -1966,31 +1981,44 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
 
       {/* Modal: Confirmación de Eliminar Un Solo Elemento Definitivamente */}
       {itemToDeleteDefinitively && (
-        <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#0e1626] border-2 border-rose-500/60 rounded-3xl p-6 shadow-2xl relative animate-in zoom-in-95 duration-200">
-            <div className="w-12 h-12 rounded-2xl bg-rose-500/15 text-rose-400 flex items-center justify-center mb-3">
-              <Trash2 className="w-6 h-6" />
+        <div
+          onClick={() => setItemToDeleteDefinitively(null)}
+          className="fixed inset-0 z-[70] bg-[#0B0B0D]/88 flex items-center justify-center px-6 select-none"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[328px] bg-[#2B2930] rounded-[28px] px-6 pt-6 pb-5 font-[Roboto,system-ui,-apple-system,sans-serif] animate-in fade-in zoom-in-95 duration-200"
+          >
+            <div className="flex justify-center mb-4">
+              <svg
+                className="w-6 h-6 text-[#CAC4D0]"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+              </svg>
             </div>
-            <h3 className="text-base font-bold text-white mb-1.5">
-              ¿Eliminar definitivamente este archivo?
+            <h3 className="text-[24px] font-normal text-[#E6E0E9] leading-[32px] tracking-[-0.01em] text-center mb-4">
+              ¿Eliminar 1 elemento?
             </h3>
-            <p className="text-xs text-slate-300 mb-5 leading-relaxed">
-              El archivo <strong className="text-white truncate block my-1">"{itemToDeleteDefinitively.name}"</strong> ({formatFileSize(itemToDeleteDefinitively.size)}) será destruido permanentemente de tu dispositivo.
+            <p className="text-[15px] font-normal text-[#CAC4D0] leading-[22px] text-left mb-6 break-words">
+              El archivo &ldquo;{itemToDeleteDefinitively.name}&rdquo; ({formatFileSize(itemToDeleteDefinitively.size)}) será destruido permanentemente de tu dispositivo.
             </p>
-            <div className="flex gap-2.5">
+            <div className="flex items-center justify-end gap-6 pt-1">
               <button
                 type="button"
                 onClick={() => setItemToDeleteDefinitively(null)}
-                className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs transition-colors cursor-pointer"
+                className="h-[40px] px-2 bg-transparent text-[#D0BCFF] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={handleConfirmSingleDeleteDefinitive}
-                className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition-all shadow-lg shadow-rose-600/30 active:scale-[0.98] cursor-pointer"
+                className="h-[40px] px-2 bg-transparent text-[#F2B8B5] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
               >
-                Eliminar Definitivamente
+                Eliminar
               </button>
             </div>
           </div>

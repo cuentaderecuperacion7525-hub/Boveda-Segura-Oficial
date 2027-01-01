@@ -79,6 +79,7 @@ import {
 import { PhotoViewerModal, DecryptedVaultItem } from './PhotoViewerModal';
 import { CameraCaptureModal } from './CameraCaptureModal';
 import { DeleteGalleryReminderModal } from './DeleteGalleryReminderModal';
+import { ModalEliminar } from './ModalEliminar';
 import { CreateFolderModal, MoveToFolderModal, RenameFolderModal } from './FolderModals';
 import { isNativeApp, requestNativeBatchGalleryDeletion, exportVaultItemToDevice, getNativeDeviceStorage, openNativeFileManager } from '../services/nativeVaultBridge';
 import {
@@ -507,6 +508,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
   const [recentImportedItems, setRecentImportedItems] = useState<{ name: string; size: number }[]>([]);
   const [showBatchDeleteModal, setShowBatchDeleteModal] = useState<boolean>(false);
   const [isDeletingBatch, setIsDeletingBatch] = useState<boolean>(false);
+  const [pendingLargeFileDeleteId, setPendingLargeFileDeleteId] = useState<string | null>(null);
   const longPressTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const isLongPressTriggered = useRef<boolean>(false);
   const [encryptingProgress, setEncryptingProgress] = useState<{
@@ -953,6 +955,15 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       }, 80);
     }
   }, [showBatchDeleteModal]);
+
+  useEffect(() => {
+    if (pendingLargeFileDeleteId) {
+      return registerBackHandler('main_large_file_delete', () => {
+        setPendingLargeFileDeleteId(null);
+        return true;
+      }, 99);
+    }
+  }, [pendingLargeFileDeleteId]);
 
   useEffect(() => {
     if (isWhatsAppFabOpen) {
@@ -5215,7 +5226,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleDeleteItem(activeLargeFileItem.id)}
+                  onClick={() => setPendingLargeFileDeleteId(activeLargeFileItem.id)}
                   className="py-2 px-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-[11px] font-medium flex flex-col items-center gap-1 cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -5510,51 +5521,33 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         </div>
       )}
 
-      {/* Batch Delete Confirmation Modal (Material 3 Dark Style matching reference) */}
-      {showBatchDeleteModal && (
-        <div
-          onClick={() => setShowBatchDeleteModal(false)}
-          className="fixed inset-0 z-[60] bg-[#0B0B0D]/88 flex items-center justify-center px-6 select-none"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[328px] bg-[#2B2930] rounded-[28px] px-6 pt-6 pb-5 font-[Roboto,system-ui,-apple-system,sans-serif] animate-in fade-in zoom-in-95 duration-200"
-          >
-            <div className="flex justify-center mb-4">
-              <svg
-                className="w-6 h-6 text-[#CAC4D0]"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
-              </svg>
-            </div>
-            <h4 className="text-[24px] font-normal text-[#E6E0E9] leading-[32px] tracking-[-0.01em] text-center mb-4">
-              ¿Eliminar {selectedIds.size} {selectedIds.size === 1 ? 'elemento' : 'elementos'}?
-            </h4>
-            <p className="text-[15px] font-normal text-[#CAC4D0] leading-[22px] text-left mb-6">
-              Esta acción es irreversible y eliminará permanentemente los archivos seleccionados de tu bóveda cifrada.
-            </p>
-            <div className="flex items-center justify-end gap-6 pt-1">
-              <button
-                type="button"
-                onClick={() => setShowBatchDeleteModal(false)}
-                className="h-[40px] px-2 bg-transparent text-[#D0BCFF] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={confirmBatchDelete}
-                className="h-[40px] px-2 bg-transparent text-[#F2B8B5] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
-              >
-                Eliminar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Single Large File Delete Confirmation Modal (Unified Material 3 Dark Design) */}
+      <ModalEliminar
+        isOpen={pendingLargeFileDeleteId !== null}
+        onClose={() => setPendingLargeFileDeleteId(null)}
+        onConfirmar={async () => {
+          if (!pendingLargeFileDeleteId) return;
+          const idToDelete = pendingLargeFileDeleteId;
+          setPendingLargeFileDeleteId(null);
+          await handleDeleteItem(idToDelete);
+        }}
+        title="¿Eliminar 1 elemento?"
+        message="El elemento se resguardará cifrado en la Papelera con auto-vaciado definitivo tras 30 días. Podrás restaurarlo o vaciarlo definitivamente cuando quieras."
+        confirmLabel="Eliminar"
+        cancelLabel="Cancelar"
+      />
+
+      {/* Batch Delete Confirmation Modal (Unified Material 3 Dark Design) */}
+      <ModalEliminar
+        isOpen={showBatchDeleteModal}
+        onClose={() => setShowBatchDeleteModal(false)}
+        onConfirmar={confirmBatchDelete}
+        isDeleting={isDeletingBatch}
+        title={`¿Eliminar ${selectedIds.size} ${selectedIds.size === 1 ? 'elemento' : 'elementos'}?`}
+        message="Esta acción es irreversible y eliminará permanentemente los archivos seleccionados de tu bóveda cifrada."
+        confirmLabel="Eliminar"
+        cancelLabel="Cancelar"
+      />
       {/* Create Subfolder Modal */}
       <CreateFolderModal
         isOpen={isCreateFolderOpen}

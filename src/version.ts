@@ -17,7 +17,7 @@ export const CURRENT_BUILD_NUMBER = 2045;
 export const CURRENT_RELEASE_DATE = '1 de enero de 2027';
 
 export const CURRENT_CHANGELOG: string[] = [
-  'Diálogo de confirmación para eliminar archivos ajustado exactamente al diseño Android oscuro de referencia.',
+  'Unificado el diseño Android oscuro de referencia en TODAS las ventanas de eliminación de la app (fotos, videos, audios, documentos, apps, Otros archivos y Papelera).',
 ];
 
 export const APP_VERSION_METADATA: VersionInfo = {
