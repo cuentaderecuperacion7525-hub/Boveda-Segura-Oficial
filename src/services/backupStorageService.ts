@@ -210,7 +210,8 @@ export function createBackupDownloadUrl(blob: Blob): string {
  */
 export async function downloadBackupToDevice(
   blob: Blob,
-  fileName: string
+  fileName: string,
+  onProgress?: (current: number, total: number) => void
 ): Promise<{ success: boolean; method: string; path?: string }> {
   // Method 1: Capacitor Native Platform (Android / iOS native app)
   // Guarda el archivo DIRECTAMENTE en la carpeta pública "Descargas" (Downloads) del teléfono
@@ -219,7 +220,7 @@ export async function downloadBackupToDevice(
     try {
       // 1a. Intentar escritura por bloques (chunks) para garantizar cero sobrecarga de memoria
       const chunkSize = 1024 * 1024; // 1 MB por bloque (extremadamente seguro para la memoria RAM de Android)
-      const totalChunks = Math.ceil(blob.size / chunkSize);
+      const totalChunks = Math.max(1, Math.ceil(blob.size / chunkSize));
       const sessionKey = `backup_${Date.now()}`;
       let finalPath = 'Descargas';
       let chunkSuccess = false;
@@ -240,6 +241,10 @@ export async function downloadBackupToDevice(
             mimeType: 'application/json',
           });
 
+          if (onProgress) {
+            onProgress(i + 1, totalChunks);
+          }
+
           if (i === totalChunks - 1 && chunkRes && chunkRes.success) {
             chunkSuccess = true;
             finalPath = chunkRes.path || 'Descargas';
@@ -258,7 +263,15 @@ export async function downloadBackupToDevice(
         }
       }
 
-      // 1b. Fallback a saveBackupToDownloads tradicional si chunking no resolviera
+      // Evitar saturar la RAM del WebView (OOM / cierre de la app) en respaldos mayores a 20 MB
+      if (blob.size > 20 * 1024 * 1024) {
+        return {
+          success: false,
+          method: 'failed_too_large_for_fallback',
+        };
+      }
+
+      // 1b. Fallback a saveBackupToDownloads tradicional si chunking no resolviera (solo archivos <= 20 MB)
       const base64Data = await blobToBase64(blob);
       try {
         const nativeRes = await NativeVaultMedia.saveBackupToDownloads({
@@ -277,7 +290,7 @@ export async function downloadBackupToDevice(
         console.warn('NativeVaultMedia.saveBackupToDownloads failed:', nativeErr);
       }
 
-      // 1c. Fallback a Filesystem
+      // 1c. Fallback a Filesystem (solo archivos <= 20 MB)
       try {
         await Filesystem.writeFile({
           path: fileName,

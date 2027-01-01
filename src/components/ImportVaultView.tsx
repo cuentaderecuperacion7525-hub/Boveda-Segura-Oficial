@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Sparkles,
   FileText,
+  Archive,
 } from 'lucide-react';
 import { encryptBuffer } from '../crypto/vaultCrypto';
 import {
@@ -19,6 +20,11 @@ import {
   EncryptedVaultItem,
 } from '../db/vaultDb';
 import { requestNativeBatchGalleryDeletion, isNativeApp } from '../services/nativeVaultBridge';
+import {
+  isNativeLargeFileSupported,
+  pickAndEncryptLargeFile,
+  addLargeFileProgressListener,
+} from '../services/largeFileService';
 
 interface ImportVaultViewProps {
   masterKey: CryptoKey;
@@ -44,6 +50,7 @@ export const ImportVaultView: React.FC<ImportVaultViewProps> = ({
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const appInputRef = useRef<HTMLInputElement | null>(null);
+  const otherInputRef = useRef<HTMLInputElement | null>(null);
 
   // Safely trigger native or web file picker without triggering premature auto-lock
   const triggerPicker = (inputRef: React.RefObject<HTMLInputElement | null>) => {
@@ -153,8 +160,62 @@ export const ImportVaultView: React.FC<ImportVaultViewProps> = ({
       );
     } catch (err) {
       console.error('Error importing items automatically:', err);
-      showToast('Error al cifrar archivos', 'error');
+      showToast('Error al cifrar archivos. Si el archivo es muy grande, usa Otros archivos en la app Android.', 'error');
       setIsEncrypting(false);
+    }
+  };
+
+  const handleAddOtherFile = async () => {
+    if (!isNativeLargeFileSupported()) {
+      triggerPicker(otherInputRef);
+      return;
+    }
+
+    let removeListener: (() => void) | null = null;
+    try {
+      removeListener = await addLargeFileProgressListener((progress) => {
+        if (progress.op === 'encrypt') {
+          setIsEncrypting(true);
+          setCurrentFileIndex(1);
+          setTotalFilesToProcess(1);
+          setEncryptingName(progress.name || 'Archivo grande');
+          setEncryptProgress(Math.max(1, progress.percent || 1));
+        }
+      });
+
+      const res = await pickAndEncryptLargeFile(masterKey, {
+        album: 'General',
+        category: 'other',
+      });
+      if (!res) return;
+
+      await saveEncryptedItems([
+        {
+          id: res.id,
+          timestamp: res.timestamp || Date.now(),
+          name: res.name,
+          mimeType: res.mimeType || 'application/octet-stream',
+          size: res.size,
+          iv: [],
+          data: new ArrayBuffer(0),
+          album: 'General',
+          isFavorite: false,
+          category: 'other',
+          isNativeLargeFile: true,
+          nativeFileName: res.fileName,
+          encryptedSize: res.encryptedSize,
+        },
+      ]);
+
+      showToast(`"${res.name}" cifrado y guardado en Otros archivos`, 'success');
+      onImportComplete([{ name: res.name, size: res.size, category: 'other' }], false);
+    } catch (err: any) {
+      console.error('Error importing large file:', err);
+      showToast(err?.message || 'No se pudo cifrar el archivo seleccionado.', 'error');
+    } finally {
+      setIsEncrypting(false);
+      setEncryptProgress(0);
+      if (removeListener) removeListener();
     }
   };
 
@@ -274,12 +335,32 @@ export const ImportVaultView: React.FC<ImportVaultViewProps> = ({
               </div>
               <div>
                 <h4 className="text-xs font-bold text-white group-hover:text-emerald-300">
-                  Aplicaciones y Archivos (.apk)
+                  Aplicaciones (.apk)
                 </h4>
-                <p className="text-[11px] text-slate-500">Paquetes APK, ejecutables y archivos ZIP</p>
+                <p className="text-[11px] text-slate-500">Instaladores APK y ejecutables</p>
               </div>
             </div>
             <Plus className="w-4 h-4 text-slate-500 group-hover:text-emerald-400 group-hover:scale-110 transition-all" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleAddOtherFile}
+            disabled={isEncrypting}
+            className="w-full py-3.5 px-4 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 hover:border-indigo-500/40 text-left flex items-center justify-between transition-all active:scale-98 cursor-pointer group disabled:opacity-50"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-indigo-500/15 text-indigo-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <Archive className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-white group-hover:text-indigo-300">
+                  Otros archivos (.zip, .rar, etc.)
+                </h4>
+                <p className="text-[11px] text-slate-500">Cualquier extensión y archivos pesados (2.6 GB+)</p>
+              </div>
+            </div>
+            <Plus className="w-4 h-4 text-slate-500 group-hover:text-indigo-400 group-hover:scale-110 transition-all" />
           </button>
         </div>
       </div>
@@ -382,7 +463,19 @@ export const ImportVaultView: React.FC<ImportVaultViewProps> = ({
       <input
         ref={appInputRef}
         type="file"
-        accept=".apk,.zip,.rar,.exe,.dmg,.pkg,.ipa,.bin,.tar,.gz,*/*"
+        accept=".apk,.exe,.msi,.dmg,.pkg,.ipa,.bin,*/*"
+        multiple
+        className="hidden"
+        onClick={() => {
+          (window as any).__isPickingFile = true;
+          (window as any).__filePickingStartTime = Date.now();
+        }}
+        onChange={handleCustomFileSelect}
+      />
+      <input
+        ref={otherInputRef}
+        type="file"
+        accept="*/*"
         multiple
         className="hidden"
         onClick={() => {

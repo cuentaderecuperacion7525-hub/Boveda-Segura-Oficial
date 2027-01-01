@@ -231,6 +231,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(VaultMediaPlugin.class);
         registerPlugin(UpdaterPlugin.class);
         registerPlugin(VaultGoogleAuthPlugin.class);
+        registerPlugin(VaultLargeFilePlugin.class);
         super.onCreate(savedInstanceState);
 
         final View decorView = getWindow().getDecorView();

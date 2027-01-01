@@ -62,6 +62,10 @@ import {
   createBackupDownloadUrl,
 } from '../services/backupStorageService';
 import {
+  isNativeLargeFileSupported,
+  reencryptAllNativeLargeFiles,
+} from '../services/largeFileService';
+import {
   exportEncryptedBackupBlob,
   importEncryptedBackupBlobStream,
   BackupHeaderInfo,
@@ -510,6 +514,8 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
         setShowBackupPinPrompt(false);
         setPendingBackupBlob(null);
         setPendingBackupHeader(null);
+        (window as any).__isPickingFile = false;
+        (window as any).__isProcessingBackup = false;
         return true;
       }, 75);
     }
@@ -606,6 +612,7 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
       try {
         const allItems = await getAllEncryptedItems(true);
         for (const item of allItems) {
+          if (item.isNativeLargeFile) continue;
           try {
             const isUnencrypted = !item.iv || item.iv.length === 0 || checkIsUnencryptedMedia(item.data);
             const decrypted = isUnencrypted ? item.data : await decryptBuffer(item.data, item.iv, testKey);
@@ -619,6 +626,18 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
             console.warn(`Could not re-encrypt item ${item.id} during PIN change:`, itemErr);
           }
           await new Promise((r) => setTimeout(r, 0));
+        }
+
+        // Re-encrypt streaming large files stored in private Android storage
+        if (isNativeLargeFileSupported() && allItems.some((it) => it.isNativeLargeFile)) {
+          showToast('Actualizando clave de archivos grandes en Otros archivos...', 'info');
+          const rekeyRes = await reencryptAllNativeLargeFiles(testKey, newDerivedKey);
+          if (rekeyRes.failed > 0) {
+            showToast(
+              `Aviso: ${rekeyRes.failed} archivo(s) grande(s) no se pudieron actualizar con el nuevo PIN.`,
+              'alert'
+            );
+          }
         }
       } catch (reErr) {
         console.warn('Error during item re-encryption on PIN change:', reErr);
@@ -685,15 +704,14 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
 
   const handleExportBackup = async () => {
     if (!masterKey) return;
+    (window as any).__isProcessingBackup = true;
     setIsExporting(true);
     setExportAction('download');
     setExportProgress({ current: 0, total: 1 });
     setExportStatusText('Iniciando copia de seguridad...');
     try {
-      let finalCount = 0;
       setExportStatusText('Cifrando elementos...');
       const backupBlob = await exportEncryptedBackupBlob((current, total) => {
-        finalCount = total;
         setExportProgress({ current, total });
       });
 
@@ -705,21 +723,26 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
       const timeStr = new Date().toTimeString().slice(0, 5).replace(':', '-');
       const fileName = `Boveda_Respaldo_${dateStr}_${timeStr}.json`;
 
-      const now = Date.now();
-      localStorage.setItem('nullvault_last_backup_timestamp', now.toString());
-      localStorage.setItem('vault_last_backup_timestamp', now.toString());
-      localStorage.setItem('nullvault_last_backup_date', new Date().toISOString());
-      setLastBackupTimestamp(now);
-      window.dispatchEvent(new Event('nullvault_backup_updated'));
-      window.dispatchEvent(new Event('vault_backup_updated'));
-
       // Descargar al almacenamiento del dispositivo por bloques (chunks) seguros de 1MB
-      const dlResult = await downloadBackupToDevice(backupBlob, fileName);
+      const dlResult = await downloadBackupToDevice(backupBlob, fileName, (curr, tot) => {
+        const pct = tot > 0 ? Math.min(100, Math.round((curr / tot) * 100)) : 100;
+        setExportProgress({ current: curr, total: tot });
+        setExportStatusText(`Guardando en Descargas (${pct}%)...`);
+      });
 
       if (dlResult.success && dlResult.method !== 'cancelled') {
+        const now = Date.now();
+        localStorage.setItem('nullvault_last_backup_timestamp', now.toString());
+        localStorage.setItem('vault_last_backup_timestamp', now.toString());
+        localStorage.setItem('nullvault_last_backup_date', new Date().toISOString());
+        setLastBackupTimestamp(now);
+        window.dispatchEvent(new Event('nullvault_backup_updated'));
+        window.dispatchEvent(new Event('vault_backup_updated'));
         showToast('Copia guardada con éxito en la carpeta Descargas de tu teléfono', 'success');
+      } else if (dlResult.method === 'failed_too_large_for_fallback') {
+        showToast('La copia es muy grande para el método alternativo. Libera espacio e inténtalo de nuevo.', 'error');
       } else if (dlResult.method !== 'cancelled') {
-        showToast('Copia generada con éxito', 'success');
+        showToast('No se pudo guardar la copia en Descargas. Verifica el espacio disponible.', 'error');
       }
     } catch (err: any) {
       console.error('Export error:', err);
@@ -729,6 +752,9 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
       setExportAction(null);
       setExportProgress(null);
       setExportStatusText('');
+      setTimeout(() => {
+        (window as any).__isProcessingBackup = false;
+      }, 1000);
     }
   };
 
@@ -760,6 +786,7 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
 
   const processBackupBlob = async (file: Blob, fileName?: string) => {
     (window as any).__isProcessingBackup = true;
+    let waitingForBackupPin = false;
     try {
       setSelectedBackupInfo({
         name: fileName || 'copia_seguridad.json',
@@ -818,6 +845,7 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
           return;
         }
 
+        waitingForBackupPin = true;
         setPendingBackupBlob(file);
         setPendingBackupHeader(header);
         setShowBackupPinPrompt(true);
@@ -854,10 +882,14 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
       showToast('Error al restaurar respaldo', 'error');
     } finally {
       setIsImporting(false);
-      setTimeout(() => {
+      if (!waitingForBackupPin) {
+        setTimeout(() => {
+          (window as any).__isPickingFile = false;
+          (window as any).__isProcessingBackup = false;
+        }, 2000);
+      } else {
         (window as any).__isPickingFile = false;
-        (window as any).__isProcessingBackup = false;
-      }, 2000);
+      }
     }
   };
 
@@ -875,6 +907,8 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
   };
 
   const handleRestoreInternalBackup = async (id: string, fileName: string) => {
+    (window as any).__isProcessingBackup = true;
+    let delegated = false;
     try {
       setIsImporting(true);
       const blob = await getStoredLocalBackupBlob(id);
@@ -882,11 +916,15 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
         showToast('No se encontró el archivo de copia local', 'error');
         return;
       }
+      delegated = true;
       await processBackupBlob(blob, fileName);
     } catch (err: any) {
       showToast(`Error al restaurar: ${err?.message || 'Error desconocido'}`, 'error');
     } finally {
       setIsImporting(false);
+      if (!delegated) {
+        (window as any).__isProcessingBackup = false;
+      }
     }
   };
 
@@ -1008,6 +1046,8 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
 
   const handlePasteRestore = async () => {
     if (!pastedBackupText.trim()) return;
+    (window as any).__isProcessingBackup = true;
+    let waitingForBackupPin = false;
     try {
       const parsed = parseWithAutoRepair(pastedBackupText);
       const blob = new Blob([JSON.stringify(parsed)], { type: 'application/json' });
@@ -1046,6 +1086,7 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
           return;
         }
 
+        waitingForBackupPin = true;
         setPendingBackupBlob(blob);
         setPendingBackupHeader(header);
         setShowBackupPinPrompt(true);
@@ -1065,7 +1106,14 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
         });
       }
     } catch (err: any) {
+      setIsImporting(false);
       showToast(`Error: ${err?.message || 'Texto inválido'}`, 'error');
+    } finally {
+      if (!waitingForBackupPin) {
+        setTimeout(() => {
+          (window as any).__isProcessingBackup = false;
+        }, 1000);
+      }
     }
   };
 

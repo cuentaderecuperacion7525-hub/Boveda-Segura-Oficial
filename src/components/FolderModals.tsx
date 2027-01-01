@@ -33,6 +33,8 @@ export function CreateFolderModal({
       ? 'Audio'
       : category === 'document'
       ? 'Documentos'
+      : category === 'other'
+      ? 'Otros archivos'
       : 'Archivos';
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -157,6 +159,8 @@ export function RenameFolderModal({
       ? 'Audio'
       : category === 'document'
       ? 'Documentos'
+      : category === 'other'
+      ? 'Otros archivos'
       : 'Archivos';
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -275,6 +279,8 @@ export function MoveToFolderModal({
       ? 'audios'
       : category === 'document'
       ? 'documentos'
+      : category === 'other'
+      ? 'otros archivos'
       : 'archivos';
 
   return (

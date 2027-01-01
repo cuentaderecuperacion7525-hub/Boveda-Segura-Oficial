@@ -1,17 +1,17 @@
 {
-  "fecha": "2026-12-21",
-  "releaseDate": "21 de diciembre de 2026",
+  "fecha": "2027-01-01",
+  "releaseDate": "1 de enero de 2027",
   "novedades": [
     {
-      "titulo": "Mejoras en Carpeta con PIN y compilación",
-      "descripcion": "Botón 'Cambiar PIN' adaptado al tema activo y visible en móviles, junto con optimizaciones de estabilidad y red al compilar."
+      "titulo": "Estabilidad reforzada al crear y restaurar copias de seguridad",
+      "descripcion": "Se corrigieron cierres inesperados por falta de memoria o bloqueo automático durante la generación y restauración de respaldos generales y archivos grandes (.bovedafile). Ahora la restauración limita el uso de RAM por lotes, la escritura en Descargas se realiza en segundo plano con búfer de 128 KB y la bóveda permanece abierta mientras se procesa el respaldo o se pide el PIN."
     }
   ],
   "cambios": [
     {
-      "titulo": "Mejoras en Carpeta con PIN y compilación",
-      "texto": "Botón 'Cambiar PIN' adaptado al tema activo y visible en móviles, junto con optimizaciones de estabilidad y red al compilar.",
-      "descripcion": "Botón 'Cambiar PIN' adaptado al tema activo y visible en móviles, junto con optimizaciones de estabilidad y red al compilar."
+      "titulo": "Estabilidad reforzada al crear y restaurar copias de seguridad",
+      "texto": "Se corrigieron cierres inesperados por falta de memoria o bloqueo automático durante la generación y restauración de respaldos generales y archivos grandes (.bovedafile). Ahora la restauración limita el uso de RAM por lotes, la escritura en Descargas se realiza en segundo plano con búfer de 128 KB y la bóveda permanece abierta mientras se procesa el respaldo o se pide el PIN.",
+      "descripcion": "Se corrigieron cierres inesperados por falta de memoria o bloqueo automático durante la generación y restauración de respaldos generales y archivos grandes (.bovedafile). Ahora la restauración limita el uso de RAM por lotes, la escritura en Descargas se realiza en segundo plano con búfer de 128 KB y la bóveda permanece abierta mientras se procesa el respaldo o se pide el PIN."
     }
   ]
 }

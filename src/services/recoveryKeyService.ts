@@ -16,6 +16,10 @@ import {
 import { getAllEncryptedItems, saveEncryptedItem } from '../db/vaultDb';
 import { updateBiometricPinIfEnrolled } from './biometricService';
 import { NativeVaultMedia } from './nativeVaultBridge';
+import {
+  isNativeLargeFileSupported,
+  reencryptAllNativeLargeFiles,
+} from './largeFileService';
 
 const STORAGE_WRAPPED_KEY = 'vault_recovery_key_wrapped_data';
 const STORAGE_WRAPPED_IV = 'vault_recovery_key_wrapped_iv';
@@ -334,6 +338,7 @@ export async function executePinResetWithRecoveryKey(
       const allItems = await getAllEncryptedItems(true);
 
       for (const item of allItems) {
+        if (item.isNativeLargeFile) continue;
         try {
           const isUnencrypted = !item.iv || item.iv.length === 0 || checkIsUnencryptedMedia(item.data);
           const decrypted = isUnencrypted ? item.data : await decryptBuffer(item.data, item.iv, originalMasterKey);
@@ -347,6 +352,14 @@ export async function executePinResetWithRecoveryKey(
           console.warn(`Could not re-encrypt item ${item.id}:`, itemErr);
         }
         await new Promise((r) => setTimeout(r, 0));
+      }
+
+      if (isNativeLargeFileSupported() && allItems.some((it) => it.isNativeLargeFile)) {
+        try {
+          await reencryptAllNativeLargeFiles(originalMasterKey, newMasterKey);
+        } catch (rekeyErr) {
+          console.warn('Could not re-encrypt native large files on recovery reset:', rekeyErr);
+        }
       }
     }
 
@@ -569,6 +582,7 @@ export async function executePinResetAfterEmailVerified(
 
     if (originalMasterKey) {
       for (const item of allItems) {
+        if (item.isNativeLargeFile) continue;
         try {
           const isUnencrypted = !item.iv || item.iv.length === 0 || checkIsUnencryptedMedia(item.data);
           const decrypted = isUnencrypted ? item.data : await decryptBuffer(item.data, item.iv, originalMasterKey);
@@ -582,6 +596,14 @@ export async function executePinResetAfterEmailVerified(
           console.warn(`Could not re-encrypt item ${item.id} on email PIN reset:`, itemErr);
         }
         await new Promise((r) => setTimeout(r, 0));
+      }
+
+      if (isNativeLargeFileSupported() && allItems.some((it) => it.isNativeLargeFile)) {
+        try {
+          await reencryptAllNativeLargeFiles(originalMasterKey, newMasterKey);
+        } catch (rekeyErr) {
+          console.warn('Could not re-encrypt native large files on email PIN reset:', rekeyErr);
+        }
       }
     }
 

@@ -25,6 +25,8 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -34,10 +36,20 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 @CapacitorPlugin(name = "VaultMedia")
 public class VaultMediaPlugin extends Plugin {
+
+    private final ExecutorService backupExecutor = Executors.newSingleThreadExecutor();
+
+    @Override
+    protected void handleOnDestroy() {
+        backupExecutor.shutdown();
+        super.handleOnDestroy();
+    }
 
     private static class PickedMediaEntry {
         final Uri rawUri;
@@ -542,129 +554,168 @@ public class VaultMediaPlugin extends Plugin {
      */
     @PluginMethod
     public void appendBackupChunk(PluginCall call) {
-        String sessionKey = call.getString("sessionKey", "default");
-        String chunk = call.getString("chunk", "");
-        boolean isFirst = call.getBoolean("isFirst", false);
-        boolean isLast = call.getBoolean("isLast", false);
-        String filename = call.getString("filename", "Boveda_Respaldo.json");
-        String mimeType = call.getString("mimeType", "application/json");
+        final String rawSessionKey = call.getString("sessionKey", "default");
+        final String sanitized = rawSessionKey == null ? "" : rawSessionKey.replaceAll("[^A-Za-z0-9_-]", "");
+        final String sessionKey = sanitized.isEmpty() ? "default" : sanitized;
+        final String chunk = call.getString("chunk", "");
+        final boolean isFirst = call.getBoolean("isFirst", false);
+        final boolean isLast = call.getBoolean("isLast", false);
+        final String filename = call.getString("filename", "Boveda_Respaldo.json");
+        final String mimeType = call.getString("mimeType", "application/json");
+        final Context context = getContext();
 
-        try {
-            File cacheDir = getContext().getCacheDir();
-            File tempFile = new File(cacheDir, "temp_backup_" + sessionKey + ".tmp");
+        if (context == null) {
+            call.reject("Contexto de Android no disponible");
+            return;
+        }
 
-            if (isFirst && tempFile.exists()) {
-                tempFile.delete();
-            }
+        backupExecutor.execute(() -> {
+            File tempFile = null;
+            Uri targetUri = null;
+            ContentResolver resolver = context.getContentResolver();
+            try {
+                File cacheDir = context.getCacheDir();
+                tempFile = new File(cacheDir, "temp_backup_" + sessionKey + ".tmp");
 
-            if (chunk != null && !chunk.isEmpty()) {
-                int commaIdx = chunk.indexOf(",");
-                String rawChunk = commaIdx >= 0 ? chunk.substring(commaIdx + 1) : chunk;
-                byte[] chunkBytes = Base64.decode(rawChunk, Base64.DEFAULT);
-                try (FileOutputStream fos = new FileOutputStream(tempFile, true)) {
-                    fos.write(chunkBytes);
-                    fos.flush();
+                if (isFirst && tempFile.exists()) {
+                    tempFile.delete();
                 }
-            }
 
-            if (isLast) {
-                ContentResolver resolver = getContext().getContentResolver();
-                Uri targetUri = null;
-                String savedPath = null;
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    ContentValues values = new ContentValues();
-                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
-                    values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
-                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
-                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-
-                    try {
-                        targetUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                    } catch (Exception e) {
-                        values.remove(MediaStore.Downloads.RELATIVE_PATH);
-                        targetUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (chunk != null && !chunk.isEmpty()) {
+                    int commaIdx = chunk.indexOf(",");
+                    String rawChunk = commaIdx >= 0 ? chunk.substring(commaIdx + 1) : chunk;
+                    byte[] chunkBytes = Base64.decode(rawChunk, Base64.DEFAULT);
+                    try (FileOutputStream fos = new FileOutputStream(tempFile, true);
+                         BufferedOutputStream bos = new BufferedOutputStream(fos, 131072)) {
+                        bos.write(chunkBytes);
+                        bos.flush();
                     }
+                }
 
-                    if (targetUri != null) {
-                        try (InputStream in = new FileInputStream(tempFile);
-                             OutputStream os = resolver.openOutputStream(targetUri)) {
-                            if (os != null) {
-                                byte[] buffer = new byte[32768];
-                                int read;
-                                while ((read = in.read(buffer)) != -1) {
-                                    os.write(buffer, 0, read);
+                if (isLast) {
+                    String savedPath = null;
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ContentValues values = new ContentValues();
+                        values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
+                        values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+                        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+                        try {
+                            targetUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                        } catch (Exception e) {
+                            values.remove(MediaStore.Downloads.RELATIVE_PATH);
+                            targetUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                        }
+
+                        if (targetUri != null) {
+                            try (InputStream in = new BufferedInputStream(new FileInputStream(tempFile), 131072);
+                                 OutputStream rawOut = resolver.openOutputStream(targetUri)) {
+                                if (rawOut != null) {
+                                    try (OutputStream os = new BufferedOutputStream(rawOut, 131072)) {
+                                        byte[] buffer = new byte[131072];
+                                        int read;
+                                        while ((read = in.read(buffer)) != -1) {
+                                            os.write(buffer, 0, read);
+                                        }
+                                        os.flush();
+                                    }
+                                    values.clear();
+                                    values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                                    resolver.update(targetUri, values, null, null);
+                                    savedPath = Environment.DIRECTORY_DOWNLOADS + "/" + filename;
+                                } else {
+                                    try {
+                                        resolver.delete(targetUri, null, null);
+                                    } catch (Exception ignored) {}
+                                    targetUri = null;
                                 }
-                                os.flush();
+                            } catch (Throwable copyErr) {
+                                try {
+                                    resolver.delete(targetUri, null, null);
+                                } catch (Exception ignored) {}
+                                targetUri = null;
+                                throw copyErr;
                             }
                         }
-                        values.clear();
-                        values.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                        resolver.update(targetUri, values, null, null);
-                        savedPath = Environment.DIRECTORY_DOWNLOADS + "/" + filename;
                     }
-                }
 
-                if (savedPath == null) {
-                    File downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                    if (downloadDir != null && !downloadDir.exists()) {
-                        downloadDir.mkdirs();
-                    }
-                    File destFile = new File(downloadDir, filename);
-                    int counter = 1;
-                    while (destFile.exists()) {
-                        String nameOnly = filename.contains(".") ? filename.substring(0, filename.lastIndexOf('.')) : filename;
-                        String ext = filename.contains(".") ? filename.substring(filename.lastIndexOf('.')) : "";
-                        destFile = new File(downloadDir, nameOnly + "_" + counter + ext);
-                        counter++;
-                    }
-                    try (InputStream in = new FileInputStream(tempFile);
-                         FileOutputStream fos = new FileOutputStream(destFile)) {
-                        byte[] buffer = new byte[32768];
-                        int read;
-                        while ((read = in.read(buffer)) != -1) {
-                            fos.write(buffer, 0, read);
+                    if (savedPath == null) {
+                        File downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                        if (downloadDir != null && !downloadDir.exists()) {
+                            downloadDir.mkdirs();
                         }
-                        fos.flush();
+                        File destFile = new File(downloadDir, filename);
+                        int counter = 1;
+                        while (destFile.exists()) {
+                            String nameOnly = filename.contains(".") ? filename.substring(0, filename.lastIndexOf('.')) : filename;
+                            String ext = filename.contains(".") ? filename.substring(filename.lastIndexOf('.')) : "";
+                            destFile = new File(downloadDir, nameOnly + "_" + counter + ext);
+                            counter++;
+                        }
+                        try (InputStream in = new BufferedInputStream(new FileInputStream(tempFile), 131072);
+                             OutputStream fos = new BufferedOutputStream(new FileOutputStream(destFile), 131072)) {
+                            byte[] buffer = new byte[131072];
+                            int read;
+                            while ((read = in.read(buffer)) != -1) {
+                                fos.write(buffer, 0, read);
+                            }
+                            fos.flush();
+                        }
+                        savedPath = destFile.getAbsolutePath();
+                        try {
+                            MediaScannerConnection.scanFile(
+                                context,
+                                new String[]{destFile.getAbsolutePath()},
+                                new String[]{mimeType},
+                                null
+                            );
+                        } catch (Exception ignored) {}
                     }
-                    savedPath = destFile.getAbsolutePath();
+
                     try {
-                        MediaScannerConnection.scanFile(
-                            getContext(),
-                            new String[]{destFile.getAbsolutePath()},
-                            new String[]{mimeType},
-                            null
-                        );
+                        if (tempFile.exists()) tempFile.delete();
                     } catch (Exception ignored) {}
+
+                    try {
+                        File directFile = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), filename);
+                        if (directFile.exists()) {
+                            MediaScannerConnection.scanFile(context, new String[]{directFile.getAbsolutePath()}, new String[]{mimeType}, null);
+                        }
+                    } catch (Exception ignored) {}
+
+                    JSObject ret = new JSObject();
+                    ret.put("success", true);
+                    ret.put("path", savedPath != null ? savedPath : "Descargas/" + filename);
+                    ret.put("folder", "Descargas");
+                    ret.put("filename", filename);
+                    call.resolve(ret);
+                    return;
                 }
-
-                try {
-                    tempFile.delete();
-                } catch (Exception ignored) {}
-
-                try {
-                    File directFile = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), filename);
-                    if (directFile.exists()) {
-                        MediaScannerConnection.scanFile(getContext(), new String[]{directFile.getAbsolutePath()}, new String[]{mimeType}, null);
-                    }
-                } catch (Exception ignored) {}
 
                 JSObject ret = new JSObject();
                 ret.put("success", true);
-                ret.put("path", savedPath != null ? savedPath : "Descargas/" + filename);
-                ret.put("folder", "Descargas");
-                ret.put("filename", filename);
+                ret.put("progress", true);
                 call.resolve(ret);
-                return;
+            } catch (OutOfMemoryError oom) {
+                try {
+                    if (tempFile != null && tempFile.exists()) tempFile.delete();
+                } catch (Exception ignored) {}
+                if (targetUri != null) {
+                    try { resolver.delete(targetUri, null, null); } catch (Exception ignored) {}
+                }
+                call.reject("Memoria insuficiente al guardar la copia de seguridad en Descargas");
+            } catch (Throwable e) {
+                if (isLast && tempFile != null && tempFile.exists()) {
+                    try { tempFile.delete(); } catch (Exception ignored) {}
+                }
+                if (targetUri != null) {
+                    try { resolver.delete(targetUri, null, null); } catch (Exception ignored) {}
+                }
+                call.reject("Error al escribir bloque de copia en Descargas: " + e.getMessage());
             }
-
-            JSObject ret = new JSObject();
-            ret.put("success", true);
-            ret.put("progress", true);
-            call.resolve(ret);
-        } catch (Exception e) {
-            call.reject("Error al escribir bloque de copia en Descargas: " + e.getMessage());
-        }
+        });
     }
 
     @PluginMethod

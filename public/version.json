@@ -1,19 +1,21 @@
 {
-  "version": "1.0.36",
-  "version_name": "1.0.36",
-  "buildNumber": 2036,
-  "version_code": 2036,
+  "version": "1.0.38",
+  "version_name": "1.0.38",
+  "buildNumber": 2038,
+  "version_code": 2038,
   "download_url": "https://github.com/cuentaderecuperacion7525-hub/Boveda-Segura-Oficial/releases/latest/download/Boveda-Calculadora.apk",
-  "fecha": "2026-12-21",
+  "fecha": "2027-01-01",
   "novedades": [
     {
-      "titulo": "Mejoras en Carpeta con PIN y compilación",
-      "descripcion": "Botón 'Cambiar PIN' adaptado al tema activo y visible en móviles, junto con optimizaciones de estabilidad y red al compilar."
+      "titulo": "Estabilidad reforzada al crear y restaurar copias de seguridad",
+      "descripcion": "Se corrigieron cierres inesperados por falta de memoria o bloqueo automático durante la generación y restauración de respaldos generales y archivos grandes (.bovedafile). Ahora la restauración limita el uso de RAM por lotes, la escritura en Descargas se realiza en segundo plano con búfer de 128 KB y la bóveda permanece abierta mientras se procesa el respaldo o se pide el PIN."
     }
   ],
-  "releaseDate": "21 de diciembre de 2026",
+  "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "Mejoras en Carpeta con PIN y compilación: Botón 'Cambiar PIN' adaptado al tema activo y visible en móviles, junto con optimizaciones de estabilidad y red al compilar."
+    "Estabilidad reforzada al crear y restaurar copias de seguridad: Límite de RAM por lotes (8 MB / 5 archivos) al restaurar respaldos generales para evitar cierres por memoria.",
+    "Escritura nativa en segundo plano: Guardado de copias en Descargas con búfer de 128 KB y limpieza automática de archivos temporales si ocurre un error.",
+    "Protección contra bloqueo automático: La bóveda no se cierra mientras se genera o restaura un respaldo general, un archivo grande (.bovedafile) o al ingresar el PIN de la copia."
   ],
   "mandatory": false
 }

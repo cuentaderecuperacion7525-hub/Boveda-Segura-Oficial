@@ -5,8 +5,9 @@
 
 import { hexToBuf } from '../crypto/vaultCrypto';
 import { exportExtraPinConfig, importExtraPinConfig } from '../services/extraPinFolderService';
+import { deleteNativeLargeFiles, clearAllNativeLargeFiles } from '../services/largeFileService';
 
-export type VaultItemCategory = 'photo' | 'video' | 'audio' | 'app' | 'document';
+export type VaultItemCategory = 'photo' | 'video' | 'audio' | 'app' | 'document' | 'other';
 
 export function detectCategory(filename: string, mimeType: string): VaultItemCategory {
   const lowerName = filename.toLowerCase();
@@ -48,12 +49,23 @@ export function detectCategory(filename: string, mimeType: string): VaultItemCat
   }
 
   if (
-    lowerMime.includes('android.package-archive') ||
-    lowerMime.includes('x-msdownload') ||
     lowerMime.includes('zip') ||
     lowerMime.includes('x-zip') ||
-    lowerMime.includes('octet-stream') ||
-    /\.(apk|exe|msi|dmg|pkg|deb|rpm|ipa|zip|rar|tar|gz|7z|bin|iso|appimage|jar)$/i.test(lowerName)
+    lowerMime.includes('x-rar') ||
+    lowerMime.includes('vnd.rar') ||
+    lowerMime.includes('x-7z-compressed') ||
+    lowerMime.includes('x-tar') ||
+    lowerMime.includes('gzip') ||
+    lowerMime.includes('bovedafile') ||
+    /\.(zip|rar|7z|tar|gz|bz2|xz|iso|bovedafile)$/i.test(lowerName)
+  ) {
+    return 'other';
+  }
+
+  if (
+    lowerMime.includes('android.package-archive') ||
+    lowerMime.includes('x-msdownload') ||
+    /\.(apk|exe|msi|dmg|pkg|deb|rpm|ipa|bin|appimage|jar)$/i.test(lowerName)
   ) {
     return 'app';
   }
@@ -65,8 +77,8 @@ export function detectCategory(filename: string, mimeType: string): VaultItemCat
     return 'photo';
   }
 
-  // Fallback para documentos o archivos no reconocidos
-  return 'document';
+  // Fallback para archivos no reconocidos (cualquier otra extensión)
+  return 'other';
 }
 
 export interface EncryptedVaultItem {
@@ -86,6 +98,9 @@ export interface EncryptedVaultItem {
   thumbnailData?: ArrayBuffer;
   thumbnailIv?: number[];
   duration?: number;
+  isNativeLargeFile?: boolean;
+  nativeFileName?: string;
+  encryptedSize?: number;
 }
 
 // Backwards compatibility alias
@@ -179,6 +194,9 @@ export async function getAllEncryptedItems(includeTrash: boolean = false): Promi
           lastModified: raw.lastModified,
           originalUri: raw.originalUri,
           deletedAt: raw.deletedAt,
+          isNativeLargeFile: !!raw.isNativeLargeFile,
+          nativeFileName: raw.nativeFileName,
+          encryptedSize: raw.encryptedSize,
         };
       });
 
@@ -348,6 +366,9 @@ export async function getEncryptedItemById(id: string): Promise<EncryptedVaultIt
         isFavorite: !!raw.isFavorite,
         category,
         deletedAt: raw.deletedAt,
+        isNativeLargeFile: !!raw.isNativeLargeFile,
+        nativeFileName: raw.nativeFileName,
+        encryptedSize: raw.encryptedSize,
       });
     };
     request.onerror = () => reject(request.error);
@@ -355,32 +376,38 @@ export async function getEncryptedItemById(id: string): Promise<EncryptedVaultIt
 }
 
 export async function deleteEncryptedItem(id: string): Promise<void> {
-  const db = await openVaultDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction([STORE_NAME], 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-    const request = store.delete(id);
-
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
-  });
+  await deleteMultipleEncryptedItems([id]);
 }
 
 export const deleteEncryptedPhoto = deleteEncryptedItem;
 
 export async function deleteMultipleEncryptedItems(ids: string[]): Promise<void> {
+  if (!ids || ids.length === 0) return;
   const db = await openVaultDatabase();
-  return new Promise((resolve, reject) => {
+  const nativeFilesToDelete: string[] = [];
+
+  await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction([STORE_NAME], 'readwrite');
     const store = transaction.objectStore(STORE_NAME);
 
     ids.forEach((id) => {
-      store.delete(id);
+      const getReq = store.get(id);
+      getReq.onsuccess = () => {
+        const rec = getReq.result;
+        if (rec && rec.isNativeLargeFile && rec.nativeFileName) {
+          nativeFilesToDelete.push(rec.nativeFileName);
+        }
+        store.delete(id);
+      };
     });
 
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
   });
+
+  if (nativeFilesToDelete.length > 0) {
+    await deleteNativeLargeFiles(nativeFilesToDelete);
+  }
 }
 
 export const deleteMultipleEncryptedPhotos = deleteMultipleEncryptedItems;
@@ -462,7 +489,7 @@ export async function batchRenameAlbum(
 
 export async function clearVaultDatabase(): Promise<void> {
   const db = await openVaultDatabase();
-  return new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction([STORE_NAME], 'readwrite');
     const store = transaction.objectStore(STORE_NAME);
     const request = store.clear();
@@ -470,6 +497,7 @@ export async function clearVaultDatabase(): Promise<void> {
     request.onsuccess = () => resolve();
     request.onerror = () => reject(request.error);
   });
+  await clearAllNativeLargeFiles();
 }
 
 export interface VaultCategoryStat {
@@ -489,6 +517,7 @@ export const VAULT_CATEGORIES_ORDER: VaultItemCategory[] = [
   'audio',
   'app',
   'document',
+  'other',
 ];
 
 export const VAULT_CATEGORY_META: Record<
@@ -536,6 +565,13 @@ export const VAULT_CATEGORY_META: Record<
     dotColor: '#f59e0b',
     barColorClass: 'bg-amber-500',
   },
+  other: {
+    label: 'Otros archivos',
+    singularDesc: 'archivo protegido',
+    pluralDesc: 'archivos protegidos',
+    dotColor: '#6366f1',
+    barColorClass: 'bg-indigo-500',
+  },
 };
 
 export function calculateVaultCategoryStats(
@@ -554,6 +590,7 @@ export function calculateVaultCategoryStats(
     audio: 0,
     app: 0,
     document: 0,
+    other: 0,
   };
   const bytesMap: Record<VaultItemCategory, number> = {
     photo: 0,
@@ -561,6 +598,7 @@ export function calculateVaultCategoryStats(
     audio: 0,
     app: 0,
     document: 0,
+    other: 0,
   };
   let favs = 0;
   let totalBytes = 0;
@@ -590,6 +628,7 @@ export function calculateVaultCategoryStats(
     audios: countsMap.audio,
     apps: countsMap.app,
     documents: countsMap.document,
+    others: countsMap.other,
     favs,
     totalBytes,
     photoBytes: bytesMap.photo,
@@ -597,6 +636,7 @@ export function calculateVaultCategoryStats(
     audioBytes: bytesMap.audio,
     appBytes: bytesMap.app,
     documentBytes: bytesMap.document,
+    otherBytes: bytesMap.other,
     categories,
   };
 }
@@ -609,11 +649,13 @@ export async function getVaultStats(): Promise<{
   audioCount: number;
   appCount: number;
   documentCount: number;
+  otherCount: number;
   photoBytes: number;
   videoBytes: number;
   audioBytes: number;
   appBytes: number;
   documentBytes: number;
+  otherBytes: number;
   categories: VaultCategoryStat[];
 }> {
   const items = await getAllEncryptedItems();
@@ -627,11 +669,13 @@ export async function getVaultStats(): Promise<{
     audioCount: stats.audios,
     appCount: stats.apps,
     documentCount: stats.documents,
+    otherCount: stats.others,
     photoBytes: stats.photoBytes,
     videoBytes: stats.videoBytes,
     audioBytes: stats.audioBytes,
     appBytes: stats.appBytes,
     documentBytes: stats.documentBytes,
+    otherBytes: stats.otherBytes,
     categories: stats.categories,
   };
 }
@@ -723,7 +767,9 @@ function base64ToArrayBuffer(rawBase64: string): ArrayBuffer {
     if (commaIdx !== -1) {
       clean = clean.substring(commaIdx + 1);
     }
-    clean = clean.replace(/[\r\n\s]/g, '');
+    if (/[\r\n\s]/.test(clean)) {
+      clean = clean.replace(/[\r\n\s]/g, '');
+    }
 
     const padding = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
     const totalLen = Math.floor((clean.length * 3) / 4) - padding;
@@ -782,6 +828,7 @@ export async function exportEncryptedBackupBlob(
     audio: getSafeFolders('audio'),
     app: getSafeFolders('app'),
     document: getSafeFolders('document'),
+    other: getSafeFolders('other'),
   };
   const extraPinConfig = exportExtraPinConfig();
 
@@ -874,6 +921,11 @@ export async function exportEncryptedBackupBlob(
         itemObj.thumbnailIv = Array.isArray(raw.thumbnailIv)
           ? raw.thumbnailIv
           : Array.from(raw.thumbnailIv);
+      }
+      if (raw.isNativeLargeFile) {
+        itemObj.isNativeLargeFile = true;
+        if (raw.nativeFileName) itemObj.nativeFileName = raw.nativeFileName;
+        if (typeof raw.encryptedSize === 'number') itemObj.encryptedSize = raw.encryptedSize;
       }
 
       if (!firstItem) {
@@ -1100,6 +1152,7 @@ export async function importEncryptedBackupBlobStream(
       if (Array.isArray(header.customFolders.audio)) localStorage.setItem('vault_subfolders_audio', JSON.stringify(header.customFolders.audio));
       if (Array.isArray(header.customFolders.app)) localStorage.setItem('vault_subfolders_app', JSON.stringify(header.customFolders.app));
       if (Array.isArray(header.customFolders.document)) localStorage.setItem('vault_subfolders_document', JSON.stringify(header.customFolders.document));
+      if (Array.isArray(header.customFolders.other)) localStorage.setItem('vault_subfolders_other', JSON.stringify(header.customFolders.other));
     } catch {}
   }
 
@@ -1122,6 +1175,9 @@ export async function importEncryptedBackupBlobStream(
   let cursor = 0;
 
   let pendingBatch: EncryptedVaultItem[] = [];
+  let pendingBytes = 0;
+  const MAX_BATCH_ITEMS = 5;
+  const MAX_BATCH_BYTES = 8 * 1024 * 1024; // 8 MB RAM cap to prevent Android WebView OOM
   const decoder = new TextDecoder('utf-8', { fatal: false });
 
   const parseAndQueueItem = (item: any) => {
@@ -1209,8 +1265,14 @@ export async function importEncryptedBackupBlobStream(
     } else if (item.thumbnailIv && typeof item.thumbnailIv === 'object') {
       record.thumbnailIv = Object.values(item.thumbnailIv).map(Number);
     }
+    if (item.isNativeLargeFile) {
+      record.isNativeLargeFile = true;
+      if (typeof item.nativeFileName === 'string') record.nativeFileName = item.nativeFileName;
+      if (typeof item.encryptedSize === 'number') record.encryptedSize = item.encryptedSize;
+    }
 
     pendingBatch.push(record);
+    pendingBytes += dataBuffer.byteLength;
     count++;
   };
 
@@ -1291,9 +1353,11 @@ export async function importEncryptedBackupBlobStream(
                 const item = JSON.parse(itemJson);
                 parseAndQueueItem(item);
 
-                if (pendingBatch.length >= 10) {
+                if (pendingBatch.length >= MAX_BATCH_ITEMS || pendingBytes >= MAX_BATCH_BYTES) {
                   await saveItemsBatch(db, pendingBatch);
                   pendingBatch = [];
+                  pendingBytes = 0;
+                  await new Promise((r) => setTimeout(r, 0));
                 }
               } catch (parseErr) {
                 console.warn('Skipping malformed item in stream:', parseErr);
@@ -1333,6 +1397,7 @@ export async function importEncryptedBackupBlobStream(
   if (pendingBatch.length > 0) {
     await saveItemsBatch(db, pendingBatch);
     pendingBatch = [];
+    pendingBytes = 0;
   }
 
   // Fallback for smaller files or unconventional JSON layout if stream found 0 items
@@ -1361,14 +1426,17 @@ export async function importEncryptedBackupBlobStream(
       if (itemsList.length > 0) {
         for (const it of itemsList) {
           parseAndQueueItem(it);
-          if (pendingBatch.length >= 10) {
+          if (pendingBatch.length >= MAX_BATCH_ITEMS || pendingBytes >= MAX_BATCH_BYTES) {
             await saveItemsBatch(db, pendingBatch);
             pendingBatch = [];
+            pendingBytes = 0;
+            await new Promise((r) => setTimeout(r, 0));
           }
         }
         if (pendingBatch.length > 0) {
           await saveItemsBatch(db, pendingBatch);
           pendingBatch = [];
+          pendingBytes = 0;
         }
       }
     } catch (fbErr) {

@@ -47,6 +47,11 @@ import {
   Info,
   Moon,
   Sun,
+  Archive,
+  Upload,
+  FolderInput,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   EncryptedVaultItem,
@@ -76,6 +81,15 @@ import { CameraCaptureModal } from './CameraCaptureModal';
 import { DeleteGalleryReminderModal } from './DeleteGalleryReminderModal';
 import { CreateFolderModal, MoveToFolderModal, RenameFolderModal } from './FolderModals';
 import { isNativeApp, requestNativeBatchGalleryDeletion, exportVaultItemToDevice, getNativeDeviceStorage } from '../services/nativeVaultBridge';
+import {
+  isNativeLargeFileSupported,
+  addLargeFileProgressListener,
+  pickAndEncryptLargeFile,
+  exportLargeFileEncryptedBackup,
+  importLargeFileEncryptedBackup,
+  decryptAndExportLargeFile,
+  LargeFileProgress,
+} from '../services/largeFileService';
 import { ImportVaultView } from './ImportVaultView';
 import { SecurityVaultView } from './SecurityVaultView';
 import { SettingsVaultView } from './SettingsVaultView';
@@ -294,7 +308,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
   const [items, setItems] = useState<DecryptedVaultItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'all' | 'photo' | 'video' | 'audio' | 'app' | 'document' | 'favorites'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'photo' | 'video' | 'audio' | 'app' | 'document' | 'other' | 'favorites'>('all');
   const [activeNavTab, setActiveNavTab] = useState<'vault' | 'import' | 'security' | 'profile' | 'settings'>('vault');
   const [activeCategory, setActiveCategory] = useState<VaultItemCategory | null>(null);
   const [lastAccessTime] = useState<string>(() => {
@@ -406,6 +420,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
     audio: string[];
     app: string[];
     document: string[];
+    other: string[];
   }>(() => {
     const load = (cat: VaultItemCategory) => {
       try {
@@ -425,6 +440,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       audio: load('audio'),
       app: load('app'),
       document: load('document'),
+      other: load('other'),
     };
   });
 
@@ -461,6 +477,16 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
 
   // Modals
   const [activeViewerItem, setActiveViewerItem] = useState<DecryptedVaultItem | null>(null);
+  const [activeLargeFileItem, setActiveLargeFileItem] = useState<DecryptedVaultItem | null>(null);
+  const [largeFileProgress, setLargeFileProgress] = useState<LargeFileProgress | null>(null);
+  const [backupPasswordModal, setBackupPasswordModal] = useState<{
+    mode: 'export' | 'import';
+    item?: DecryptedVaultItem;
+  } | null>(null);
+  const [backupPassword, setBackupPassword] = useState<string>('');
+  const [backupPasswordConfirm, setBackupPasswordConfirm] = useState<string>('');
+  const [showBackupPassword, setShowBackupPassword] = useState<boolean>(false);
+  const [backupPasswordError, setBackupPasswordError] = useState<string>('');
   const [isCameraOpen, setIsCameraOpen] = useState<boolean>(false);
   const [cameraInitialMode, setCameraInitialMode] = useState<'photo' | 'video'>('photo');
   const [isWhatsAppFabOpen, setIsWhatsAppFabOpen] = useState<boolean>(false);
@@ -485,6 +511,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const appInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
+  const otherInputRef = useRef<HTMLInputElement | null>(null);
   const blobUrlsRef = useRef<string[]>([]);
   const masterKeyRef = useRef<CryptoKey>(masterKey);
   const sessionPinRef = useRef<string | null | undefined>(sessionPin);
@@ -576,6 +603,16 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
           return;
         }
         const rec = records[i];
+        // Native streaming large files store only metadata in IndexedDB; skip RAM decryption.
+        if (rec.isNativeLargeFile && rec.nativeFileName) {
+          decryptedItems.push({
+            id: rec.id,
+            blobUrl: '',
+            record: rec,
+            duration: rec.duration,
+          });
+          continue;
+        }
         try {
           let decryptedData: ArrayBuffer | null = null;
           const isProbablyUnencrypted = !rec.iv || rec.iv.length === 0 || checkIsUnencryptedMedia(rec.data);
@@ -698,6 +735,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       audio: loadFolder('audio'),
       app: loadFolder('app'),
       document: loadFolder('document'),
+      other: loadFolder('other'),
     });
 
     const handleTrashUpdated = () => {
@@ -813,6 +851,30 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       }, 95);
     }
   }, [activeViewerItem]);
+
+  useEffect(() => {
+    if (backupPasswordModal) {
+      return registerBackHandler('main_backup_pwd_modal', () => {
+        setBackupPasswordModal(null);
+        setBackupPassword('');
+        setBackupPasswordConfirm('');
+        setBackupPasswordError('');
+        setShowBackupPassword(false);
+        return true;
+      }, 98);
+    }
+  }, [backupPasswordModal]);
+
+  useEffect(() => {
+    if (activeLargeFileItem) {
+      return registerBackHandler('main_large_file_modal', () => {
+        if (!largeFileProgress) {
+          setActiveLargeFileItem(null);
+        }
+        return true;
+      }, 95);
+    }
+  }, [activeLargeFileItem, largeFileProgress]);
 
   useEffect(() => {
     if (isCameraOpen) {
@@ -1238,7 +1300,205 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
     } catch {}
   }, []);
 
-  // Process and encrypt incoming files (Photos, Videos, Apps)
+  // Native streaming handlers for large files (.zip, .rar, .7z, .iso, etc.) and .bovedafile backups
+  const handleAddOtherFile = async (targetAlbum?: string) => {
+    if (!isNativeLargeFileSupported()) {
+      triggerPicker(otherInputRef);
+      return;
+    }
+    let removeListener: (() => void) | null = null;
+    try {
+      removeListener = await addLargeFileProgressListener((p) => {
+        setLargeFileProgress(p);
+      });
+      const albumName = targetAlbum || (activeSubfolder !== null ? activeSubfolder : 'General');
+      const result = await pickAndEncryptLargeFile(masterKeyRef.current || masterKey, {
+        album: albumName,
+        category: 'other',
+      });
+      if (!result) return;
+
+      const metaRecord: EncryptedVaultItem = {
+        id: result.id,
+        timestamp: result.timestamp,
+        name: result.name,
+        mimeType: result.mimeType || 'application/octet-stream',
+        size: result.size,
+        encryptedSize: result.encryptedSize,
+        iv: [],
+        data: new ArrayBuffer(0),
+        album: result.album || albumName,
+        isFavorite: false,
+        category: 'other',
+        isNativeLargeFile: true,
+        nativeFileName: result.fileName,
+      };
+      await saveEncryptedItems([metaRecord]);
+      await loadVaultItems();
+      showToast(`"${result.name}" cifrado por partes y guardado en Otros archivos`, 'success');
+      if (activeCategory === null) {
+        openCategory('other');
+      }
+    } catch (err: any) {
+      console.error('Error cifrando archivo grande:', err);
+      showToast(err?.message || 'No se pudo cifrar el archivo seleccionado', 'error');
+    } finally {
+      setLargeFileProgress(null);
+      if (removeListener) removeListener();
+    }
+  };
+
+  const closeBackupPasswordModal = () => {
+    setBackupPasswordModal(null);
+    setBackupPassword('');
+    setBackupPasswordConfirm('');
+    setBackupPasswordError('');
+    setShowBackupPassword(false);
+  };
+
+  const handleImportLargeBackup = () => {
+    if (!isNativeLargeFileSupported()) {
+      showToast('La importación de respaldos .bovedafile está disponible en la app Android.', 'alert');
+      return;
+    }
+    setBackupPassword('');
+    setBackupPasswordConfirm('');
+    setBackupPasswordError('');
+    setShowBackupPassword(false);
+    setBackupPasswordModal({ mode: 'import' });
+  };
+
+  const executeImportLargeBackup = async (password: string) => {
+    closeBackupPasswordModal();
+    let removeListener: (() => void) | null = null;
+    try {
+      removeListener = await addLargeFileProgressListener((p) => {
+        setLargeFileProgress(p);
+      });
+      const result = await importLargeFileEncryptedBackup(masterKeyRef.current || masterKey, password);
+      if (!result) return;
+
+      const metaRecord: EncryptedVaultItem = {
+        id: result.id,
+        timestamp: result.timestamp || Date.now(),
+        name: result.name,
+        mimeType: result.mimeType || 'application/octet-stream',
+        size: result.size,
+        encryptedSize: result.encryptedSize,
+        iv: [],
+        data: new ArrayBuffer(0),
+        album: result.album || 'General',
+        isFavorite: false,
+        category: 'other',
+        isNativeLargeFile: true,
+        nativeFileName: result.fileName,
+      };
+      await saveEncryptedItems([metaRecord]);
+      await loadVaultItems();
+      showToast(`Respaldo "${result.name}" restaurado en Otros archivos`, 'success');
+      if (activeCategory === null) {
+        openCategory('other');
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'No se pudo importar el respaldo .bovedafile';
+      console.error('Error importando respaldo .bovedafile:', err);
+      if (msg.includes('Contraseña incorrecta') || msg.includes('requiere la contraseña')) {
+        setBackupPasswordError(msg);
+        setBackupPassword('');
+        setBackupPasswordModal({ mode: 'import' });
+      }
+      showToast(msg, 'error');
+    } finally {
+      setLargeFileProgress(null);
+      if (removeListener) removeListener();
+    }
+  };
+
+  const handleExportLargeBackup = (item: DecryptedVaultItem) => {
+    if (!item.record.nativeFileName) return;
+    setBackupPassword('');
+    setBackupPasswordConfirm('');
+    setBackupPasswordError('');
+    setShowBackupPassword(false);
+    setBackupPasswordModal({ mode: 'export', item });
+  };
+
+  const executeExportLargeBackup = async (item: DecryptedVaultItem, password: string) => {
+    if (!item.record.nativeFileName) return;
+    closeBackupPasswordModal();
+    let removeListener: (() => void) | null = null;
+    try {
+      removeListener = await addLargeFileProgressListener((p) => {
+        setLargeFileProgress(p);
+      });
+      const res = await exportLargeFileEncryptedBackup(
+        item.record.nativeFileName,
+        item.record.name,
+        masterKeyRef.current || masterKey,
+        password
+      );
+      if (res && res.success) {
+        showToast(
+          `Respaldo portátil guardado como "${res.exportedName}". Guarda la contraseña que elegiste para restaurarlo.`,
+          'success'
+        );
+      }
+    } catch (err: any) {
+      console.error('Error exportando respaldo .bovedafile:', err);
+      showToast(err?.message || 'No se pudo exportar el respaldo cifrado', 'error');
+    } finally {
+      setLargeFileProgress(null);
+      if (removeListener) removeListener();
+    }
+  };
+
+  const handleSubmitBackupPasswordModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!backupPasswordModal) return;
+
+    if (backupPasswordModal.mode === 'export') {
+      if (backupPassword.length < 4) {
+        setBackupPasswordError('La contraseña o PIN debe tener al menos 4 caracteres.');
+        return;
+      }
+      if (backupPassword !== backupPasswordConfirm) {
+        setBackupPasswordError('Las contraseñas no coinciden.');
+        return;
+      }
+      if (backupPasswordModal.item) {
+        void executeExportLargeBackup(backupPasswordModal.item, backupPassword);
+      }
+    } else {
+      void executeImportLargeBackup(backupPassword);
+    }
+  };
+
+  const handleDecryptExportLarge = async (item: DecryptedVaultItem) => {
+    if (!item.record.nativeFileName) return;
+    let removeListener: (() => void) | null = null;
+    try {
+      removeListener = await addLargeFileProgressListener((p) => {
+        setLargeFileProgress(p);
+      });
+      const res = await decryptAndExportLargeFile(
+        item.record.nativeFileName,
+        item.record.name,
+        item.record.mimeType || 'application/octet-stream',
+        masterKeyRef.current || masterKey
+      );
+      if (res && res.success) {
+        showToast(`Archivo original guardado como "${res.exportedName}"`, 'success');
+      }
+    } catch (err: any) {
+      console.error('Error descifrando archivo grande:', err);
+      showToast(err?.message || 'No se pudo descifrar y exportar el archivo', 'error');
+    } finally {
+      setLargeFileProgress(null);
+      if (removeListener) removeListener();
+    }
+  };
+
+  // Process and encrypt incoming files (Photos, Videos, Apps, Documents, Other)
   const processFilesForVault = async (files: File[]) => {
     if (!files || files.length === 0) return;
 
@@ -1262,6 +1522,8 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
 
     const newRecords: EncryptedVaultItem[] = [];
     const baseTime = Date.now();
+    let failedCount = 0;
+    let lastErrorMessage = '';
 
     for (let i = 0; i < total; i++) {
       const file = uniqueFiles[i];
@@ -1289,7 +1551,9 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
           category,
           lastModified: file.lastModified || undefined,
         });
-      } catch (err) {
+      } catch (err: any) {
+        failedCount++;
+        lastErrorMessage = err?.message || 'Sin memoria suficiente para cifrar en navegador';
         console.error(`Error encrypting file ${file.name}:`, err);
       }
     }
@@ -1306,11 +1570,13 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       let audioCount = 0;
       let appCount = 0;
       let docCount = 0;
+      let otherCount = 0;
       newRecords.forEach((r) => {
         if (r.category === 'photo') photoCount++;
         else if (r.category === 'video') videoCount++;
         else if (r.category === 'audio') audioCount++;
         else if (r.category === 'document') docCount++;
+        else if (r.category === 'other') otherCount++;
         else appCount++;
       });
 
@@ -1320,21 +1586,29 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       if (audioCount > 0) destList.push(`${audioCount} a Audio`);
       if (docCount > 0) destList.push(`${docCount} a Documentos`);
       if (appCount > 0) destList.push(`${appCount} a Aplicaciones`);
+      if (otherCount > 0) destList.push(`${otherCount} a Otros archivos`);
 
-      showToast(`Guardados en sus carpetas: ${destList.join(', ')}`, 'success');
+      showToast(
+        failedCount > 0
+          ? `Guardados: ${destList.join(', ')} (${failedCount} falló por tamaño/memoria)`
+          : `Guardados en sus carpetas: ${destList.join(', ')}`,
+        failedCount > 0 ? 'alert' : 'success'
+      );
 
       // Navigate to destination folder so user immediately sees their files if not already inside a category
       if (activeCategory === null) {
-        if (docCount > 0 && photoCount === 0 && videoCount === 0 && audioCount === 0 && appCount === 0) {
+        if (docCount > 0 && photoCount === 0 && videoCount === 0 && audioCount === 0 && appCount === 0 && otherCount === 0) {
           openCategory('document');
-        } else if (photoCount > 0 && videoCount === 0 && audioCount === 0 && appCount === 0 && docCount === 0) {
+        } else if (photoCount > 0 && videoCount === 0 && audioCount === 0 && appCount === 0 && docCount === 0 && otherCount === 0) {
           openCategory('photo');
-        } else if (videoCount > 0 && photoCount === 0 && audioCount === 0 && appCount === 0 && docCount === 0) {
+        } else if (videoCount > 0 && photoCount === 0 && audioCount === 0 && appCount === 0 && docCount === 0 && otherCount === 0) {
           openCategory('video');
-        } else if (audioCount > 0 && photoCount === 0 && videoCount === 0 && appCount === 0 && docCount === 0) {
+        } else if (audioCount > 0 && photoCount === 0 && videoCount === 0 && appCount === 0 && docCount === 0 && otherCount === 0) {
           openCategory('audio');
-        } else if (appCount > 0 && photoCount === 0 && videoCount === 0 && audioCount === 0 && docCount === 0) {
+        } else if (appCount > 0 && photoCount === 0 && videoCount === 0 && audioCount === 0 && docCount === 0 && otherCount === 0) {
           openCategory('app');
+        } else if (otherCount > 0 && photoCount === 0 && videoCount === 0 && audioCount === 0 && docCount === 0 && appCount === 0) {
+          openCategory('other');
         }
       }
 
@@ -1361,7 +1635,12 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         }
       }
     } else {
-      showToast('No se pudieron procesar los archivos seleccionados', 'alert');
+      showToast(
+        failedCount > 0
+          ? `Error al cifrar archivo grande (${lastErrorMessage}). En Android usa "Otros archivos" para cifrar por partes.`
+          : 'No se pudieron procesar los archivos seleccionados',
+        'error'
+      );
     }
   };
 
@@ -1401,6 +1680,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       await moveToTrash(id);
       setItems((prev) => prev.filter((p) => p.id !== id));
       setActiveViewerItem(null);
+      setActiveLargeFileItem((prev) => (prev && prev.id === id ? null : prev));
       showToast('Elemento movido a la Papelera de Reciclaje (30 días)', 'info');
     } catch (err) {
       console.error('Error moving item to trash:', err);
@@ -1413,6 +1693,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
     await deleteMultipleEncryptedItems([id]);
     setItems((prev) => prev.filter((p) => p.id !== id));
     setActiveViewerItem(null);
+    setActiveLargeFileItem((prev) => (prev && prev.id === id ? null : prev));
   };
 
   const handleToggleFavorite = async (id: string, isFav: boolean) => {
@@ -1423,6 +1704,9 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       )
     );
     setActiveViewerItem((prev) =>
+      prev && prev.id === id ? { ...prev, record: { ...prev.record, isFavorite: isFav } } : prev
+    );
+    setActiveLargeFileItem((prev) =>
       prev && prev.id === id ? { ...prev, record: { ...prev.record, isFavorite: isFav } } : prev
     );
   };
@@ -1437,6 +1721,9 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
     setActiveViewerItem((prev) =>
       prev && prev.id === id ? { ...prev, record: { ...prev.record, name: newName } } : prev
     );
+    setActiveLargeFileItem((prev) =>
+      prev && prev.id === id ? { ...prev, record: { ...prev.record, name: newName } } : prev
+    );
     showToast(`Nombre cambiado a "${newName}"`, 'success');
   };
 
@@ -1448,6 +1735,9 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       )
     );
     setActiveViewerItem((prev) =>
+      prev && prev.id === id ? { ...prev, record: { ...prev.record, album: targetFolder } } : prev
+    );
+    setActiveLargeFileItem((prev) =>
       prev && prev.id === id ? { ...prev, record: { ...prev.record, album: targetFolder } } : prev
     );
     showToast(`Movido a la carpeta "${targetFolder}"`, 'success');
@@ -1617,6 +1907,14 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         setExportCurrentIndex(i + 1);
         setExportCurrentFileName(item.record.name || `archivo_${i + 1}`);
 
+        if (item.record.isNativeLargeFile) {
+          showToast(
+            `"${item.record.name}" está cifrado por partes. Ábrelo para exportarlo o respaldarlo como .bovedafile.`,
+            'alert'
+          );
+          continue;
+        }
+
         const startPct = Math.round((i / selected.length) * 100);
         setExportProgress(Math.max(8, startPct));
 
@@ -1652,7 +1950,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
           `${exportedIds.length} elemento(s) sacado(s) exitosamente a tu galería`,
           'success'
         );
-      } else {
+      } else if (!selected.some((s) => s.record.isNativeLargeFile)) {
         showToast('No se pudieron exportar los elementos al dispositivo', 'error');
       }
       setSelectedIds(new Set());
@@ -1680,6 +1978,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       audioSize: formatSize(stats.audioBytes),
       appSize: formatSize(stats.appBytes),
       documentSize: formatSize(stats.documentBytes),
+      otherSize: formatSize(stats.otherBytes),
     };
   }, [items]);
 
@@ -1756,9 +2055,11 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
     activeCategory === 'audio' ||
     activeCategory === 'document' ||
     activeCategory === 'app' ||
+    activeCategory === 'other' ||
     activeTab === 'audio' ||
     activeTab === 'document' ||
-    activeTab === 'app';
+    activeTab === 'app' ||
+    activeTab === 'other';
 
   // PRUEBA DE FECHA: Agrupación cronológica de archivos ordenados por fecha
   const groupedByDate = useMemo(() => {
@@ -1793,6 +2094,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
 
     const isAudioSection = activeCategory === 'audio' || activeTab === 'audio';
     const isDocSection = activeCategory === 'document' || activeTab === 'document';
+    const isOtherSection = activeCategory === 'other' || activeTab === 'other';
     const isAppSection = activeCategory === 'app' || activeTab === 'app';
 
     if (isAudioSection) {
@@ -1820,7 +2122,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       return entries;
     }
 
-    if (isDocSection) {
+    if (isDocSection || isOtherSection) {
       const map = new Map<string, typeof filteredItems>();
       sorted.forEach((item) => {
         const ext = getExtLower(item.record.name);
@@ -2504,6 +2806,61 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                   />
                 </div>
               </button>
+
+              {/* Otros archivos (.zip, .rar, .7z, etc.) */}
+              <button
+                type="button"
+                onClick={() => openCategory('other')}
+                className="w-full border rounded-2xl p-3 sm:p-3.5 flex items-center justify-between text-left transition-all active:scale-[0.99] group shadow-sm hover:shadow-md cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--theme-bg-card, #0a121d)',
+                  borderColor: 'var(--theme-border, rgba(51, 65, 85, 0.75))',
+                }}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border transition-transform group-hover:scale-105"
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, var(--theme-primary, #00e5ff) 14%, var(--theme-bg-secondary, #0f172a))',
+                      borderColor: 'color-mix(in srgb, var(--theme-primary, #00e5ff) 35%, transparent)',
+                      color: 'var(--theme-primary, #00e5ff)',
+                      boxShadow: '0 0 12px color-mix(in srgb, var(--theme-primary, #00e5ff) 20%, transparent)',
+                    }}
+                  >
+                    <Archive className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h4
+                      className="text-sm sm:text-base font-bold tracking-tight truncate group-hover:text-[var(--theme-primary)] transition-colors"
+                      style={{ color: 'var(--theme-text-main, #ffffff)' }}
+                    >
+                      Otros archivos
+                    </h4>
+                    <p
+                      className="text-[11px] sm:text-xs truncate mt-0.5"
+                      style={{ color: 'var(--theme-text-muted, #94a3b8)' }}
+                    >
+                      {counts.others} {counts.others === 1 ? 'archivo (.zip, .rar, etc.)' : 'archivos (.zip, .rar, etc.)'} · {counts.otherSize}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 ml-3">
+                  <span
+                    className="px-2.5 py-0.5 rounded-full text-xs font-bold font-mono border"
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, var(--theme-primary, #00e5ff) 12%, transparent)',
+                      borderColor: 'color-mix(in srgb, var(--theme-primary, #00e5ff) 30%, transparent)',
+                      color: 'var(--theme-primary, #00e5ff)',
+                    }}
+                  >
+                    {counts.others}
+                  </span>
+                  <ChevronRight
+                    className="w-4 h-4 transition-transform group-hover:translate-x-0.5"
+                    style={{ color: 'var(--theme-text-muted, #94a3b8)' }}
+                  />
+                </div>
+              </button>
             </div>
           ) : (
             /* VISTA 2: CUADRÍCULA (Estilo 2x2 elegante y compacto, adaptado al tema activo) */
@@ -2712,7 +3069,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
               <button
                 type="button"
                 onClick={() => openCategory('document')}
-                className="col-span-2 sm:col-span-1 border rounded-2xl p-3 flex flex-col justify-between text-left transition-all active:scale-[0.98] group shadow-sm hover:shadow-md cursor-pointer"
+                className="border rounded-2xl p-3 flex flex-col justify-between text-left transition-all active:scale-[0.98] group shadow-sm hover:shadow-md cursor-pointer"
                 style={{
                   backgroundColor: 'var(--theme-bg-card, #0a121d)',
                   borderColor: 'var(--theme-border, rgba(51, 65, 85, 0.75))',
@@ -2757,6 +3114,56 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                   </div>
                 </div>
               </button>
+
+              {/* Otros archivos */}
+              <button
+                type="button"
+                onClick={() => openCategory('other')}
+                className="border rounded-2xl p-3 flex flex-col justify-between text-left transition-all active:scale-[0.98] group shadow-sm hover:shadow-md cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--theme-bg-card, #0a121d)',
+                  borderColor: 'var(--theme-border, rgba(51, 65, 85, 0.75))',
+                }}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <div
+                    className="w-9 h-9 rounded-xl flex items-center justify-center border transition-transform group-hover:scale-105"
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, var(--theme-primary, #00e5ff) 12%, transparent)',
+                      borderColor: 'color-mix(in srgb, var(--theme-primary, #00e5ff) 25%, transparent)',
+                      color: 'var(--theme-primary, #00e5ff)',
+                    }}
+                  >
+                    <Archive className="w-4.5 h-4.5" />
+                  </div>
+                  <ChevronRight
+                    className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5"
+                    style={{ color: 'var(--theme-text-muted, #94a3b8)' }}
+                  />
+                </div>
+                <div>
+                  <p
+                    className="text-[11px] font-medium"
+                    style={{ color: 'var(--theme-text-muted, #94a3b8)' }}
+                  >
+                    Otros archivos
+                  </p>
+                  <div className="flex items-baseline justify-between mt-0.5">
+                    <h4
+                      className="text-lg font-bold leading-tight"
+                      style={{ color: 'var(--theme-text-main, #ffffff)' }}
+                    >
+                      {counts.others}
+                    </h4>
+                    <span
+                      className="text-[10px] font-mono"
+                      style={{ color: 'var(--theme-text-muted, #94a3b8)' }}
+                    >
+                      {counts.otherSize}
+                    </span>
+                  </div>
+                </div>
+              </button>
             </div>
           )}
 
@@ -2788,7 +3195,11 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                     key={item.id}
                     onClick={() => {
                       if (item.realItem) {
-                        setActiveViewerItem(item.realItem);
+                        if (item.realItem.record.isNativeLargeFile) {
+                          setActiveLargeFileItem(item.realItem);
+                        } else {
+                          setActiveViewerItem(item.realItem);
+                        }
                       }
                     }}
                     className="flex items-center justify-between p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.99] group shadow-sm hover:shadow-md"
@@ -2823,6 +3234,8 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                               <Music className="w-4 h-4" />
                             ) : item.category === 'app' ? (
                               <LayoutGrid className="w-4 h-4" />
+                            ) : item.category === 'other' ? (
+                              <Archive className="w-4 h-4" />
                             ) : (
                               <FileText className="w-4 h-4" />
                             )}
@@ -2967,6 +3380,8 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                                 ? 'Audios'
                                 : activeCategory === 'document'
                                 ? 'Documentos'
+                                : activeCategory === 'other'
+                                ? 'Otros archivos'
                                 : 'Aplicaciones'
                             }`}
                       </h1>
@@ -3181,6 +3596,23 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    setActiveCategory('other');
+                    setActiveTab('other');
+                    setActiveSubfolder(null);
+                  }}
+                  className={`px-3.5 py-2 rounded-xl font-medium whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                    activeCategory === 'other' || activeTab === 'other'
+                      ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-sm'
+                      : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50 border border-zinc-800/80'
+                  }`}
+                >
+                  <Archive size={15} strokeWidth={1.5} />
+                  <span>Otros archivos ({counts.others})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
                     setActiveTab('favorites');
                     setActiveSubfolder(null);
                   }}
@@ -3227,7 +3659,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                 <div className="flex items-center justify-between px-1">
                   <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-2">
                     <Folder size={15} strokeWidth={1.5} className="text-amber-400" />
-                    <span>Álbumes de {activeCategory === 'photo' ? 'Fotos' : activeCategory === 'video' ? 'Videos' : activeCategory === 'audio' ? 'Audios' : activeCategory === 'document' ? 'Documentos' : activeCategory === 'app' ? 'Aplicaciones' : 'Favoritos'}</span>
+                    <span>Álbumes de {activeCategory === 'photo' ? 'Fotos' : activeCategory === 'video' ? 'Videos' : activeCategory === 'audio' ? 'Audios' : activeCategory === 'document' ? 'Documentos' : activeCategory === 'other' ? 'Otros archivos' : activeCategory === 'app' ? 'Aplicaciones' : 'Favoritos'}</span>
                   </h2>
                   <span className="text-xs text-zinc-500 font-mono">
                     {listaCarpetas.length} {listaCarpetas.length === 1 ? 'carpeta' : 'carpetas'}
@@ -3407,16 +3839,28 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          if (activeCategory === 'video') mediaInputRef.current?.click();
-                          else if (activeCategory === 'audio') audioInputRef.current?.click();
-                          else if (activeCategory === 'app') appInputRef.current?.click();
-                          else mediaInputRef.current?.click();
+                          if (activeCategory === 'video') triggerPicker(videoInputRef);
+                          else if (activeCategory === 'audio') triggerPicker(audioInputRef);
+                          else if (activeCategory === 'app') triggerPicker(appInputRef);
+                          else if (activeCategory === 'document') triggerPicker(docInputRef);
+                          else if (activeCategory === 'other') handleAddOtherFile(activeSubfolder || 'General');
+                          else triggerPicker(mediaInputRef);
                         }}
                         className="px-4 py-2.5 bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold rounded-xl shadow-lg transition-all flex items-center gap-2 active:scale-95 cursor-pointer"
                       >
                         <Plus className="w-4 h-4 stroke-[2.5]" />
                         <span>Añadir a esta carpeta</span>
                       </button>
+                      {activeCategory === 'other' && isNativeLargeFileSupported() && (
+                        <button
+                          type="button"
+                          onClick={handleImportLargeBackup}
+                          className="px-4 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-semibold rounded-xl border border-zinc-700 transition-all flex items-center gap-2 active:scale-95 cursor-pointer"
+                        >
+                          <Upload className="w-4 h-4 text-zinc-300" />
+                          <span>Restaurar .bovedafile</span>
+                        </button>
+                      )}
                       {!isListCategoryView && (
                         <button
                           type="button"
@@ -3491,6 +3935,8 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                                   }
                                   if (isSelectMode) {
                                     toggleSelectItem(item.id, {} as React.MouseEvent);
+                                  } else if (item.record.isNativeLargeFile) {
+                                    setActiveLargeFileItem(item);
                                   } else {
                                     setActiveViewerItem(item);
                                   }
@@ -3595,6 +4041,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                                     {isApp && !isCompressedArchive
                                       ? formatAppRowMeta(item.record.name, item.record.size || 0)
                                       : formatFileRowMeta(item.record.timestamp, item.record.size || 0)}
+                                    {item.record.isNativeLargeFile ? ' · Cifrado por partes' : ''}
                                   </p>
                                 </div>
 
@@ -3664,6 +4111,8 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                                     }
                                     if (isSelectMode) {
                                       toggleSelectItem(item.id, {} as React.MouseEvent);
+                                    } else if (item.record.isNativeLargeFile) {
+                                      setActiveLargeFileItem(item);
                                     } else {
                                       setActiveViewerItem(item);
                                     }
@@ -3724,6 +4173,8 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                                   onClick={() => {
                                     if (isSelectMode) {
                                       toggleSelectItem(item.id, {} as React.MouseEvent);
+                                    } else if (item.record.isNativeLargeFile) {
+                                      setActiveLargeFileItem(item);
                                     } else {
                                       setActiveViewerItem(item);
                                     }
@@ -4034,7 +4485,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         <input
           ref={appInputRef}
           type="file"
-          accept=".apk,.zip,.rar,.exe,.dmg,.pkg,.ipa,.bin,.tar,.gz,*/*"
+          accept=".apk,.exe,.msi,.dmg,.pkg,.ipa,.bin,*/*"
           multiple
           className="hidden"
           onClick={() => {
@@ -4047,6 +4498,18 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
           ref={docInputRef}
           type="file"
           accept=".pdf,.docx,.doc,.txt,.rtf,.md,.csv,.xlsx,.xls,.pptx,.ppt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+          multiple
+          className="hidden"
+          onClick={() => {
+            (window as any).__isPickingFile = true;
+            (window as any).__filePickingStartTime = Date.now();
+          }}
+          onChange={handleFileInputChange}
+        />
+        <input
+          ref={otherInputRef}
+          type="file"
+          accept="*/*"
           multiple
           className="hidden"
           onClick={() => {
@@ -4282,13 +4745,63 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                 </button>
               )}
 
-              {/* Botón para añadir archivos de cualquier tipo si está dentro de una carpeta específica */}
-              {activeCategory !== 'app' && activeCategory !== 'document' && (
+              {activeCategory === 'other' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsWhatsAppFabOpen(false);
+                      handleAddOtherFile(activeSubfolder || 'General');
+                    }}
+                    className="flex items-center gap-3 group cursor-pointer active:scale-95 transition-transform"
+                  >
+                    <span
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shadow-lg whitespace-nowrap backdrop-blur-md border ${
+                        currentTheme === 'light'
+                          ? 'bg-white text-slate-900 border-slate-300 shadow-slate-300/60'
+                          : 'bg-[#090d16]/95 text-white border-cyan-500/30'
+                      }`}
+                    >
+                      Añadir archivo (cualquier tamaño)
+                    </span>
+                    <div className="w-12 h-12 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center shadow-lg shadow-indigo-500/30 border border-indigo-400/40 transition-all">
+                      <Archive className="w-5 h-5 stroke-[2.2]" color="#ffffff" />
+                    </div>
+                  </button>
+
+                  {isNativeLargeFileSupported() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsWhatsAppFabOpen(false);
+                        handleImportLargeBackup();
+                      }}
+                      className="flex items-center gap-3 group cursor-pointer active:scale-95 transition-transform"
+                    >
+                      <span
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shadow-lg whitespace-nowrap backdrop-blur-md border ${
+                          currentTheme === 'light'
+                            ? 'bg-white text-slate-900 border-slate-300 shadow-slate-300/60'
+                            : 'bg-[#090d16]/95 text-white border-cyan-500/30'
+                        }`}
+                      >
+                        Restaurar respaldo .bovedafile
+                      </span>
+                      <div className="w-12 h-12 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg shadow-emerald-500/30 border border-emerald-400/40 transition-all">
+                        <Upload className="w-5 h-5 stroke-[2.2]" color="#ffffff" />
+                      </div>
+                    </button>
+                  )}
+                </>
+              )}
+
+              {/* Botón para añadir archivos de cualquier tipo (incl. .zip / .rar grandes) desde otras categorías */}
+              {activeCategory !== 'app' && activeCategory !== 'other' && (
                 <button
                   type="button"
                   onClick={() => {
                     setIsWhatsAppFabOpen(false);
-                    triggerPicker(appInputRef);
+                    handleAddOtherFile('General');
                   }}
                   className="flex items-center gap-3 group cursor-pointer active:scale-95 transition-transform"
                 >
@@ -4302,7 +4815,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                     Otros archivos
                   </span>
                   <div className="vault-fab-circle-docs w-12 h-12 rounded-full bg-slate-800 hover:bg-slate-700 text-[#00e5ff] flex items-center justify-center shadow-lg shadow-black/40 border border-slate-700 transition-all">
-                    <FileText
+                    <Archive
                       className="w-5 h-5 stroke-[2.2]"
                       color={currentTheme === 'light' ? '#0284c7' : '#00e5ff'}
                       style={{
@@ -4407,6 +4920,308 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         onOpenVaultCamera={() => setIsCameraOpen(true)}
         onClose={() => setImportedCountForReminder(0)}
       />
+
+      {/* Large File Detail & Encrypted Backup Modal */}
+      {activeLargeFileItem && (
+        <div
+          className="fixed inset-0 z-[55] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => {
+            if (!largeFileProgress) setActiveLargeFileItem(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md bg-[#0a121d] border border-slate-700/80 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 flex items-center justify-center shrink-0">
+                  <Archive className="w-6 h-6" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-white break-all leading-snug">
+                    {activeLargeFileItem.record.name}
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {formatSize(activeLargeFileItem.record.size || 0)}
+                    {activeLargeFileItem.record.encryptedSize
+                      ? ` · Cifrado: ${formatSize(activeLargeFileItem.record.encryptedSize)}`
+                      : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveLargeFileItem(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                aria-label="Cerrar"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-slate-900/70 border border-slate-800 p-3 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Protección</span>
+                <span className="text-emerald-400 font-semibold flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  AES-256 por partes
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Carpeta</span>
+                <span className="text-slate-200 font-medium truncate max-w-[180px]">
+                  {activeLargeFileItem.record.album || 'General'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Guardado</span>
+                <span className="text-slate-200">
+                  {new Date(activeLargeFileItem.record.timestamp).toLocaleDateString('es-ES', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-slate-400 bg-indigo-500/10 border border-indigo-400/20 rounded-2xl p-3">
+              El <span className="text-indigo-300 font-semibold">respaldo cifrado (.bovedafile)</span>{' '}
+              es 100% independiente: se protege con la contraseña/PIN que elijas al exportarlo. Puedes guardarlo en USB, SD, PC o en la nube y restaurarlo aunque formatees tu teléfono sin necesitar el respaldo general.
+            </p>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => handleDecryptExportLarge(activeLargeFileItem)}
+                className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>Descargar archivo original</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleExportLargeBackup(activeLargeFileItem)}
+                className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+              >
+                <Shield className="w-4 h-4" />
+                <span>Respaldar cifrado (.bovedafile)</span>
+              </button>
+
+              <div className="grid grid-cols-3 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = activeLargeFileItem.id;
+                    setActiveLargeFileItem(null);
+                    setSelectedIds(new Set([targetId]));
+                    setIsMoveModalOpen(true);
+                  }}
+                  className="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-[11px] font-medium flex flex-col items-center gap-1 cursor-pointer"
+                >
+                  <FolderInput className="w-4 h-4 text-slate-300" />
+                  <span>Mover</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleToggleFavorite(
+                      activeLargeFileItem.id,
+                      !activeLargeFileItem.record.isFavorite
+                    )
+                  }
+                  className="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-[11px] font-medium flex flex-col items-center gap-1 cursor-pointer"
+                >
+                  <Heart
+                    className={`w-4 h-4 ${
+                      activeLargeFileItem.record.isFavorite
+                        ? 'fill-rose-500 text-rose-500'
+                        : 'text-slate-300'
+                    }`}
+                  />
+                  <span>{activeLargeFileItem.record.isFavorite ? 'Quitar fav.' : 'Favorito'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteItem(activeLargeFileItem.id)}
+                  className="py-2 px-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-[11px] font-medium flex flex-col items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Papelera</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Backup Password Modal (Export / Import standalone .bovedafile) */}
+      {backupPasswordModal && (
+        <div
+          className="fixed inset-0 z-[65] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={closeBackupPasswordModal}
+        >
+          <form
+            onSubmit={handleSubmitBackupPasswordModal}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-[#0a121d] border border-indigo-500/40 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 flex items-center justify-center shrink-0">
+                  {backupPasswordModal.mode === 'export' ? (
+                    <Shield className="w-5 h-5" />
+                  ) : (
+                    <Upload className="w-5 h-5" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-white leading-snug">
+                    {backupPasswordModal.mode === 'export'
+                      ? 'Proteger respaldo .bovedafile'
+                      : 'Restaurar respaldo .bovedafile'}
+                  </h3>
+                  <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                    {backupPasswordModal.mode === 'export'
+                      ? backupPasswordModal.item?.record.name
+                      : 'Selecciona el archivo tras ingresar tu clave'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeBackupPasswordModal}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                aria-label="Cerrar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-slate-300 bg-slate-900/80 border border-slate-800 rounded-2xl p-3">
+              {backupPasswordModal.mode === 'export'
+                ? 'Asigna una contraseña o PIN (mínimo 4 caracteres) para este respaldo. Con ella podrás recuperarlo después de restaurar tu teléfono a fábrica sin depender del respaldo general. ¡No la olvides!'
+                : 'Ingresa la contraseña o PIN que le asignaste al crear el respaldo .bovedafile. Si es un respaldo antiguo (v1.0.36) de esta misma bóveda, déjalo vacío.'}
+            </p>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                  {backupPasswordModal.mode === 'export'
+                    ? 'Contraseña o PIN del respaldo'
+                    : 'Contraseña o PIN del respaldo (opcional para v1.0.36)'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showBackupPassword ? 'text' : 'password'}
+                    value={backupPassword}
+                    onChange={(e) => {
+                      setBackupPassword(e.target.value);
+                      if (backupPasswordError) setBackupPasswordError('');
+                    }}
+                    placeholder="Ej. MiClave2027 o tu PIN"
+                    autoFocus
+                    autoComplete="off"
+                    className="w-full bg-slate-900 border border-slate-700 focus:border-indigo-400 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowBackupPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1 cursor-pointer"
+                    aria-label="Mostrar u ocultar contraseña"
+                  >
+                    {showBackupPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {backupPasswordModal.mode === 'export' && (
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                    Confirmar contraseña o PIN
+                  </label>
+                  <input
+                    type={showBackupPassword ? 'text' : 'password'}
+                    value={backupPasswordConfirm}
+                    onChange={(e) => {
+                      setBackupPasswordConfirm(e.target.value);
+                      if (backupPasswordError) setBackupPasswordError('');
+                    }}
+                    placeholder="Repite la contraseña o PIN"
+                    autoComplete="off"
+                    className="w-full bg-slate-900 border border-slate-700 focus:border-indigo-400 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition-colors"
+                  />
+                </div>
+              )}
+
+              {backupPasswordError && (
+                <p className="text-[11px] text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2">
+                  {backupPasswordError}
+                </p>
+              )}
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={closeBackupPasswordModal}
+                className="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer active:scale-[0.98] transition-all"
+              >
+                {backupPasswordModal.mode === 'export'
+                  ? 'Elegir dónde guardar'
+                  : 'Elegir .bovedafile'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Streaming Large File Progress Overlay */}
+      {largeFileProgress && (
+        <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 select-none">
+          <div className="w-full max-w-sm bg-[#0f172a] border border-indigo-500/40 rounded-3xl p-6 shadow-2xl text-center space-y-4 animate-in fade-in zoom-in-95">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 flex items-center justify-center animate-pulse">
+              <Archive className="w-6 h-6" />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-white">
+                {largeFileProgress.op === 'encrypt'
+                  ? 'Cifrando archivo por partes...'
+                  : largeFileProgress.op === 'decrypt'
+                  ? 'Descifrando y guardando...'
+                  : largeFileProgress.op === 'export_backup'
+                  ? 'Generando respaldo portátil...'
+                  : largeFileProgress.op === 'rekey'
+                  ? 'Actualizando clave de archivos grandes...'
+                  : 'Restaurando respaldo .bovedafile...'}
+              </h4>
+              <p className="text-xs text-slate-400 truncate max-w-[260px] mx-auto mt-1 font-mono">
+                {largeFileProgress.name}
+              </p>
+            </div>
+            <div className="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden border border-slate-700/50">
+              <div
+                className="bg-gradient-to-r from-indigo-500 to-emerald-400 h-full transition-all duration-150"
+                style={{ width: `${Math.min(100, Math.max(0, largeFileProgress.percent || 0))}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-slate-300 font-mono">
+              {formatSize(largeFileProgress.bytesDone || 0)} / {formatSize(largeFileProgress.bytesTotal || 0)} · {largeFileProgress.percent || 0}%
+            </p>
+            <p className="text-[10px] text-slate-500">
+              No cierres la aplicación mientras termina la operación.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Batch Encryption Progress Overlay */}
       {encryptingProgress && (
@@ -4574,9 +5389,19 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         isOpen={isMoveModalOpen}
         onClose={() => setIsMoveModalOpen(false)}
         selectedCount={selectedIds.size}
-        category={activeTab === 'all' || activeTab === 'favorites' ? 'photo' : activeTab}
+        category={
+          activeTab === 'all' || activeTab === 'favorites'
+            ? items.find((it) => selectedIds.has(it.id))?.record.category || 'photo'
+            : activeTab
+        }
         currentFolder={activeSubfolder !== null ? activeSubfolder : 'General'}
-        folders={activeCategoryFolders}
+        folders={
+          activeTab === 'all' || activeTab === 'favorites'
+            ? customFolders[
+                items.find((it) => selectedIds.has(it.id))?.record.category || 'photo'
+              ] || ['General']
+            : activeCategoryFolders
+        }
         onMove={handleMoveSelected}
         onOpenCreateFolder={() => setIsCreateFolderOpen(true)}
       />
@@ -4606,6 +5431,8 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
             ? 'Audios'
             : activeCategory === 'document'
             ? 'Documentos'
+            : activeCategory === 'other'
+            ? 'Otros archivos'
             : 'Aplicaciones'
         }
         mainVaultPin={sessionPin}

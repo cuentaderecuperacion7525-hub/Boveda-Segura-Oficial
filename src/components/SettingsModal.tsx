@@ -316,8 +316,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
       const filename = `boveda_segura_backup_${new Date().toISOString().slice(0, 10)}.json`;
 
-      // 1. Guardar copia interna en IndexedDB de inmediato
-      await saveInternalBackup(blob, filename, finalCount);
+      // 1. Guardar copia interna en IndexedDB solo si es ligera (<= 40 MB) para evitar OOM/cuota
+      if (blob.size <= 40 * 1024 * 1024) {
+        try {
+          await saveInternalBackup(blob, filename, finalCount);
+        } catch (internalErr) {
+          console.warn('Skipping internal IndexedDB backup copy:', internalErr);
+        }
+      }
 
       // 2. Preparar URL descargable directa
       const blobUrl = createBackupDownloadUrl(blob);
@@ -328,11 +334,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         itemCount: finalCount,
       });
 
-      // 3. Descargar al dispositivo
-      const dlRes = await downloadBackupToDevice(blob, filename);
+      // 3. Descargar al dispositivo por bloques (chunks)
+      const dlRes = await downloadBackupToDevice(blob, filename, (curr, tot) => {
+        setExportProgress({ current: curr, total: tot });
+      });
       if (dlRes.success && dlRes.method !== 'cancelled') {
         showToast('Copia de seguridad guardada y descargada con éxito', 'success');
-      } else {
+      } else if (dlRes.method === 'failed_too_large_for_fallback') {
+        showToast('La copia es muy grande para el método alternativo. Libera espacio e inténtalo de nuevo.', 'error');
+      } else if (dlRes.method !== 'cancelled') {
         showToast('Copia lista. Pulsa el botón para guardarla en tu celular', 'info');
       }
     } catch (err: any) {
@@ -501,7 +511,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setBackupPinError(null);
         setIsImporting(false);
         (window as any).__isPickingFile = false;
-        (window as any).__isProcessingBackup = false;
         return;
       }
 
@@ -750,6 +759,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setShowBackupPinPrompt(true);
         setBackupPinInput('');
         setBackupPinError(null);
+        (window as any).__isProcessingBackup = true;
       } else {
         // Legacy backup without salt
         setIsImporting(true);
@@ -774,6 +784,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         }, 3000);
       }
     } catch (err: any) {
+      setIsImporting(false);
+      (window as any).__isPickingFile = false;
+      (window as any).__isProcessingBackup = false;
       console.error('Error importing pasted text:', err);
       showToast(`Error al procesar el texto: ${err?.message || 'Texto dañado o inválido'}`, 'error');
     }

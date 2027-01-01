@@ -1,0 +1,1147 @@
+package com.calculadora.boveda.privada;
+
+import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+import android.util.Base64;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import javax.crypto.Cipher;
+import javax.crypto.Mac;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import org.json.JSONObject;
+
+/**
+ * Plugin nativo independiente para cifrar, descifrar, respaldar y restaurar archivos
+ * grandes (2.6 GB o más) mediante streaming AES-256-GCM por bloques de 1 MB.
+ *
+ * Formatos:
+ * - BVDF v1 (interno de la bóveda): cifrado con la clave maestra activa.
+ * - BVDF v2 (respaldo portátil .bovedafile): 100% independiente, cifrado con
+ *   PBKDF2-HMAC-SHA256 (100,000 iteraciones) + salt propio en cabecera.
+ * Nunca carga el archivo completo en la memoria RAM ni en IndexedDB.
+ */
+@CapacitorPlugin(name = "VaultLargeFile")
+public class VaultLargeFilePlugin extends Plugin {
+    private static final String STORAGE_DIR_NAME = "vault_large_files";
+    private static final byte[] MAGIC_HEADER = new byte[] { 'B', 'V', 'D', 'F', 1 };
+    private static final byte[] MAGIC_HEADER_V2 = new byte[] { 'B', 'V', 'D', 'F', 2 };
+    private static final byte[] META_AAD = "BVDF1-META".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] META_AAD_V2 = "BVDF2-META".getBytes(StandardCharsets.UTF_8);
+    private static final int DEFAULT_CHUNK_SIZE = 1024 * 1024; // 1 MB por bloque
+    private static final int DEFAULT_PBKDF2_ITERATIONS = 100000;
+    private static final int MIN_PBKDF2_ITERATIONS = 10000;
+    private static final int MAX_PBKDF2_ITERATIONS = 1000000;
+    private static final int SALT_LEN = 16;
+    private static final int GCM_TAG_BITS = 128;
+    private static final int NONCE_LEN = 12;
+    private static final long PROGRESS_THROTTLE_MS = 140L;
+    private static final String BACKUP_EXT = ".bovedafile";
+
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final SecureRandom secureRandom = new SecureRandom();
+
+    private File getStorageDir() {
+        File dir = new File(getContext().getFilesDir(), STORAGE_DIR_NAME);
+        if (!dir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    private String sanitizeFileName(String name) {
+        if (name == null) return null;
+        String base = new File(name).getName().trim();
+        if (base.isEmpty() || base.contains("..") || !base.endsWith(BACKUP_EXT)) {
+            return null;
+        }
+        if (!base.matches("[A-Za-z0-9._-]+")) {
+            return null;
+        }
+        return base;
+    }
+
+    private SecretKeySpec decodeKey(String keyBase64) throws Exception {
+        if (keyBase64 == null || keyBase64.trim().isEmpty()) {
+            throw new IllegalArgumentException("Falta la clave maestra de la bóveda.");
+        }
+        byte[] raw = Base64.decode(keyBase64.trim(), Base64.DEFAULT);
+        if (raw.length != 32) {
+            throw new IllegalArgumentException("La clave maestra debe ser de 256 bits.");
+        }
+        return new SecretKeySpec(raw, "AES");
+    }
+
+    /**
+     * PBKDF2-HMAC-SHA256 (RFC 2898) de 256 bits compatible desde Android API 24 (7.0+).
+     */
+    private SecretKeySpec deriveKeyPbkdf2HmacSha256(String password, byte[] salt, int iterations) throws Exception {
+        byte[] passBytes = password.getBytes(StandardCharsets.UTF_8);
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(passBytes, "HmacSHA256"));
+
+        byte[] saltPlusIndex = new byte[salt.length + 4];
+        System.arraycopy(salt, 0, saltPlusIndex, 0, salt.length);
+        saltPlusIndex[salt.length] = 0;
+        saltPlusIndex[salt.length + 1] = 0;
+        saltPlusIndex[salt.length + 2] = 0;
+        saltPlusIndex[salt.length + 3] = 1; // bloque 1 (32 bytes = 256 bits)
+
+        byte[] u = mac.doFinal(saltPlusIndex);
+        byte[] result = Arrays.copyOf(u, u.length);
+        for (int i = 1; i < iterations; i++) {
+            u = mac.doFinal(u);
+            for (int j = 0; j < result.length; j++) {
+                result[j] ^= u[j];
+            }
+        }
+        Arrays.fill(passBytes, (byte) 0);
+        Arrays.fill(u, (byte) 0);
+        SecretKeySpec spec = new SecretKeySpec(result, "AES");
+        Arrays.fill(result, (byte) 0);
+        return spec;
+    }
+
+    private byte[] deriveNonce(byte[] baseNonce, long blockIndex) {
+        byte[] nonce = Arrays.copyOf(baseNonce, NONCE_LEN);
+        for (int i = 0; i < 8; i++) {
+            nonce[NONCE_LEN - 1 - i] ^= (byte) ((blockIndex >>> (8 * i)) & 0xFF);
+        }
+        return nonce;
+    }
+
+    private byte[] buildChunkAad(long chunkIndex, boolean isFinal) {
+        ByteBuffer buf = ByteBuffer.allocate(9);
+        buf.putLong(chunkIndex);
+        buf.put((byte) (isFinal ? 1 : 0));
+        return buf.array();
+    }
+
+    private int readUpTo(InputStream in, byte[] buffer, int offset, int maxLen) throws Exception {
+        int total = 0;
+        while (total < maxLen) {
+            int r = in.read(buffer, offset + total, maxLen - total);
+            if (r == -1) break;
+            total += r;
+        }
+        return total;
+    }
+
+    private void emitProgress(String op, String id, String name, long done, long total, long[] lastEmitRef, boolean force) {
+        if (!hasListeners("largeFileProgress")) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (!force && (now - lastEmitRef[0]) < PROGRESS_THROTTLE_MS) {
+            return;
+        }
+        lastEmitRef[0] = now;
+        int percent = 0;
+        if (total > 0) {
+            percent = (int) Math.min(100L, Math.round((done * 100.0) / total));
+        }
+        JSObject payload = new JSObject();
+        payload.put("op", op);
+        payload.put("id", id);
+        payload.put("name", name != null ? name : "");
+        payload.put("bytesDone", done);
+        payload.put("bytesTotal", total);
+        payload.put("percent", percent);
+        notifyListeners("largeFileProgress", payload);
+    }
+
+    private JSObject queryUriMetadata(Uri uri) {
+        JSObject meta = new JSObject();
+        ContentResolver resolver = getContext().getContentResolver();
+        String displayName = "archivo_" + System.currentTimeMillis();
+        long size = -1L;
+        String mimeType = resolver.getType(uri);
+        if (mimeType == null || mimeType.trim().isEmpty()) {
+            mimeType = "application/octet-stream";
+        }
+        Cursor cursor = null;
+        try {
+            cursor = resolver.query(uri, new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE }, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                int nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                    String n = cursor.getString(nameIdx);
+                    if (n != null && !n.trim().isEmpty()) {
+                        displayName = n.trim();
+                    }
+                }
+                int sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                    size = cursor.getLong(sizeIdx);
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) {
+                try {
+                    cursor.close();
+                } catch (Exception ignored) {}
+            }
+        }
+        meta.put("name", displayName);
+        meta.put("size", size);
+        meta.put("mimeType", mimeType);
+        return meta;
+    }
+
+    @PluginMethod
+    public void pickAndEncryptFile(PluginCall call) {
+        String keyBase64 = call.getString("keyBase64");
+        if (keyBase64 == null || keyBase64.trim().isEmpty()) {
+            call.reject("No se pudo obtener la clave maestra de la bóveda.");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(call, intent, "handlePickAndEncryptResult");
+    }
+
+    @ActivityCallback
+    private void handlePickAndEncryptResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("CANCELLED");
+            return;
+        }
+
+        final Uri srcUri = result.getData().getData();
+        final String keyBase64 = call.getString("keyBase64");
+        final String album = call.getString("album", "General");
+        final String category = call.getString("category", "other");
+
+        executor.execute(() -> {
+            File partFile = null;
+            try {
+                SecretKeySpec secretKey = decodeKey(keyBase64);
+                JSObject uriMeta = queryUriMetadata(srcUri);
+                String originalName = uriMeta.getString("name", "archivo");
+                long knownSize = uriMeta.getLong("size", -1L);
+                String mimeType = uriMeta.getString("mimeType", "application/octet-stream");
+
+                long now = System.currentTimeMillis();
+                String itemId = "large_" + now + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+                String nativeFileName = itemId + BACKUP_EXT;
+
+                File storageDir = getStorageDir();
+                File destFile = new File(storageDir, nativeFileName);
+                partFile = new File(storageDir, nativeFileName + ".part");
+
+                byte[] baseNonce = new byte[NONCE_LEN];
+                secureRandom.nextBytes(baseNonce);
+
+                JSONObject metaJson = new JSONObject();
+                metaJson.put("id", itemId);
+                metaJson.put("name", originalName);
+                metaJson.put("mimeType", mimeType);
+                metaJson.put("size", Math.max(0L, knownSize));
+                metaJson.put("timestamp", now);
+                metaJson.put("album", album != null && !album.trim().isEmpty() ? album.trim() : "General");
+                metaJson.put("category", category != null && !category.trim().isEmpty() ? category.trim() : "other");
+
+                byte[] metaBytes = metaJson.toString().getBytes(StandardCharsets.UTF_8);
+                Cipher metaCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                metaCipher.init(Cipher.ENCRYPT_MODE, secretKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(baseNonce, 0L)));
+                metaCipher.updateAAD(META_AAD);
+                byte[] encryptedMeta = metaCipher.doFinal(metaBytes);
+
+                long bytesDone = 0L;
+                long chunkIndex = 1L;
+                long[] lastEmitRef = new long[] { 0L };
+                emitProgress("encrypt", itemId, originalName, 0L, Math.max(0L, knownSize), lastEmitRef, true);
+
+                ContentResolver resolver = getContext().getContentResolver();
+                try (InputStream rawIn = resolver.openInputStream(srcUri);
+                     BufferedInputStream in = rawIn != null ? new BufferedInputStream(rawIn, DEFAULT_CHUNK_SIZE) : null;
+                     DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(partFile), DEFAULT_CHUNK_SIZE))) {
+                    if (in == null) {
+                        throw new Exception("No se pudo abrir el archivo seleccionado.");
+                    }
+
+                    out.write(MAGIC_HEADER);
+                    out.writeInt(DEFAULT_CHUNK_SIZE);
+                    out.write(baseNonce);
+                    out.writeInt(encryptedMeta.length);
+                    out.write(encryptedMeta);
+
+                    byte[] readBuf = new byte[DEFAULT_CHUNK_SIZE];
+                    int firstByte = in.read();
+                    if (firstByte == -1) {
+                        // Archivo vacío (0 bytes): escribir 1 bloque final vacío autenticado
+                        Cipher chunkCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                        chunkCipher.init(Cipher.ENCRYPT_MODE, secretKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(baseNonce, chunkIndex)));
+                        chunkCipher.updateAAD(buildChunkAad(chunkIndex, true));
+                        byte[] encrypted = chunkCipher.doFinal(new byte[0]);
+                        out.writeInt(encrypted.length);
+                        out.write(encrypted);
+                    } else {
+                        int carryByte = firstByte;
+                        while (carryByte != -1) {
+                            readBuf[0] = (byte) carryByte;
+                            int rest = readUpTo(in, readBuf, 1, DEFAULT_CHUNK_SIZE - 1);
+                            int chunkLen = 1 + rest;
+                            int nextByte = in.read();
+                            boolean isFinal = (nextByte == -1);
+
+                            Cipher chunkCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                            chunkCipher.init(Cipher.ENCRYPT_MODE, secretKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(baseNonce, chunkIndex)));
+                            chunkCipher.updateAAD(buildChunkAad(chunkIndex, isFinal));
+                            byte[] encrypted = chunkCipher.doFinal(readBuf, 0, chunkLen);
+
+                            out.writeInt(encrypted.length);
+                            out.write(encrypted);
+
+                            bytesDone += chunkLen;
+                            chunkIndex++;
+                            carryByte = nextByte;
+                            emitProgress("encrypt", itemId, originalName, bytesDone, Math.max(bytesDone, knownSize), lastEmitRef, isFinal);
+                        }
+                    }
+                    out.flush();
+                }
+
+                if (destFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    destFile.delete();
+                }
+                if (!partFile.renameTo(destFile)) {
+                    throw new Exception("No se pudo finalizar el guardado del archivo cifrado.");
+                }
+                partFile = null;
+
+                emitProgress("encrypt", itemId, originalName, bytesDone, bytesDone, lastEmitRef, true);
+
+                JSObject res = new JSObject();
+                res.put("id", itemId);
+                res.put("fileName", nativeFileName);
+                res.put("name", originalName);
+                res.put("mimeType", mimeType);
+                res.put("size", bytesDone);
+                res.put("encryptedSize", destFile.length());
+                res.put("timestamp", now);
+                res.put("album", album != null && !album.trim().isEmpty() ? album.trim() : "General");
+                res.put("category", category != null && !category.trim().isEmpty() ? category.trim() : "other");
+                call.resolve(res);
+            } catch (OutOfMemoryError oom) {
+                if (partFile != null && partFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    partFile.delete();
+                }
+                call.reject("Memoria insuficiente al procesar el archivo.");
+            } catch (Exception e) {
+                if (partFile != null && partFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    partFile.delete();
+                }
+                call.reject(e.getMessage() != null ? e.getMessage() : "Error al cifrar el archivo.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void exportEncryptedBackup(PluginCall call) {
+        String fileName = sanitizeFileName(call.getString("fileName"));
+        String originalName = call.getString("originalName", "respaldo");
+        String keyBase64 = call.getString("keyBase64");
+        String backupPassword = call.getString("backupPassword");
+
+        if (fileName == null) {
+            call.reject("Referencia de archivo inválida.");
+            return;
+        }
+        if (keyBase64 == null || keyBase64.trim().isEmpty()) {
+            call.reject("No se pudo obtener la clave maestra de la bóveda.");
+            return;
+        }
+        if (backupPassword == null || backupPassword.length() < 4) {
+            call.reject("La contraseña del respaldo debe tener al menos 4 caracteres.");
+            return;
+        }
+        File srcFile = new File(getStorageDir(), fileName);
+        if (!srcFile.exists()) {
+            call.reject("El archivo cifrado no se encontró en el almacenamiento interno.");
+            return;
+        }
+        String suggestedName = (originalName != null && !originalName.trim().isEmpty() ? originalName.trim() : "archivo") + BACKUP_EXT;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/octet-stream");
+        intent.putExtra(Intent.EXTRA_TITLE, suggestedName);
+        startActivityForResult(call, intent, "handleExportEncryptedBackupResult");
+    }
+
+    @ActivityCallback
+    private void handleExportEncryptedBackupResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("CANCELLED");
+            return;
+        }
+
+        final Uri destUri = result.getData().getData();
+        final String fileName = sanitizeFileName(call.getString("fileName"));
+        final String originalName = call.getString("originalName", "respaldo");
+        final String keyBase64 = call.getString("keyBase64");
+        final String backupPassword = call.getString("backupPassword");
+
+        executor.execute(() -> {
+            try {
+                if (fileName == null) {
+                    throw new IllegalArgumentException("Referencia de archivo inválida.");
+                }
+                if (backupPassword == null || backupPassword.length() < 4) {
+                    throw new IllegalArgumentException("La contraseña del respaldo debe tener al menos 4 caracteres.");
+                }
+                SecretKeySpec vaultKey = decodeKey(keyBase64);
+                File srcFile = new File(getStorageDir(), fileName);
+                if (!srcFile.exists()) {
+                    throw new Exception("No se encontró el archivo cifrado.");
+                }
+                long encTotal = srcFile.length();
+                long encDone = 0L;
+                long outBytes = 0L;
+                long[] lastEmitRef = new long[] { 0L };
+                emitProgress("export_backup", fileName, originalName, 0L, encTotal, lastEmitRef, true);
+
+                // Derivar clave independiente PBKDF2-HMAC-SHA256 con salt único del respaldo
+                byte[] backupSalt = new byte[SALT_LEN];
+                secureRandom.nextBytes(backupSalt);
+                SecretKeySpec backupKey = deriveKeyPbkdf2HmacSha256(backupPassword, backupSalt, DEFAULT_PBKDF2_ITERATIONS);
+                byte[] outBaseNonce = new byte[NONCE_LEN];
+                secureRandom.nextBytes(outBaseNonce);
+
+                ContentResolver resolver = getContext().getContentResolver();
+                try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(srcFile), DEFAULT_CHUNK_SIZE));
+                     OutputStream rawOut = resolver.openOutputStream(destUri);
+                     DataOutputStream out = rawOut != null ? new DataOutputStream(new BufferedOutputStream(rawOut, DEFAULT_CHUNK_SIZE)) : null) {
+                    if (out == null) {
+                        throw new Exception("No se pudo crear el archivo de respaldo en la ubicación elegida.");
+                    }
+
+                    // 1. Leer cabecera interna BVDF v1
+                    byte[] magic = new byte[MAGIC_HEADER.length];
+                    in.readFully(magic);
+                    if (!Arrays.equals(magic, MAGIC_HEADER)) {
+                        throw new Exception("Formato de archivo cifrado interno no reconocido.");
+                    }
+                    int chunkSize = in.readInt();
+                    if (chunkSize <= 0 || chunkSize > 16 * 1024 * 1024) {
+                        throw new Exception("Tamaño de bloque inválido.");
+                    }
+                    byte[] inBaseNonce = new byte[NONCE_LEN];
+                    in.readFully(inBaseNonce);
+                    int inEncMetaLen = in.readInt();
+                    if (inEncMetaLen <= 0 || inEncMetaLen > 1024 * 1024) {
+                        throw new Exception("Cabecera de metadatos inválida.");
+                    }
+                    byte[] inEncMeta = new byte[inEncMetaLen];
+                    in.readFully(inEncMeta);
+
+                    Cipher inMetaCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                    inMetaCipher.init(Cipher.DECRYPT_MODE, vaultKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(inBaseNonce, 0L)));
+                    inMetaCipher.updateAAD(META_AAD);
+                    byte[] metaPlain = inMetaCipher.doFinal(inEncMeta);
+                    encDone = MAGIC_HEADER.length + 4L + NONCE_LEN + 4L + inEncMetaLen;
+
+                    // 2. Escribir cabecera portátil BVDF v2 (con salt e iteraciones propias)
+                    Cipher outMetaCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                    outMetaCipher.init(Cipher.ENCRYPT_MODE, backupKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(outBaseNonce, 0L)));
+                    outMetaCipher.updateAAD(META_AAD_V2);
+                    byte[] outEncMeta = outMetaCipher.doFinal(metaPlain);
+
+                    out.write(MAGIC_HEADER_V2);
+                    out.writeInt(DEFAULT_PBKDF2_ITERATIONS);
+                    out.write(backupSalt);
+                    out.writeInt(chunkSize);
+                    out.write(outBaseNonce);
+                    out.writeInt(outEncMeta.length);
+                    out.write(outEncMeta);
+                    outBytes = MAGIC_HEADER_V2.length + 4L + SALT_LEN + 4L + NONCE_LEN + 4L + outEncMeta.length;
+
+                    // 3. Re-cifrar bloque a bloque sin cargar el archivo completo en RAM
+                    long chunkIndex = 1L;
+                    while (true) {
+                        int inCipherLen;
+                        try {
+                            inCipherLen = in.readInt();
+                        } catch (EOFException eof) {
+                            break;
+                        }
+                        if (inCipherLen < 16 || inCipherLen > chunkSize + 1024) {
+                            throw new Exception("Bloque cifrado interno corrupto o inválido.");
+                        }
+                        byte[] inCipherBytes = new byte[inCipherLen];
+                        in.readFully(inCipherBytes);
+                        encDone += 4L + inCipherLen;
+                        boolean isFinal = (encDone >= encTotal);
+
+                        Cipher inChunkCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                        inChunkCipher.init(Cipher.DECRYPT_MODE, vaultKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(inBaseNonce, chunkIndex)));
+                        inChunkCipher.updateAAD(buildChunkAad(chunkIndex, isFinal));
+                        byte[] plain = inChunkCipher.doFinal(inCipherBytes);
+
+                        Cipher outChunkCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                        outChunkCipher.init(Cipher.ENCRYPT_MODE, backupKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(outBaseNonce, chunkIndex)));
+                        outChunkCipher.updateAAD(buildChunkAad(chunkIndex, isFinal));
+                        byte[] outCipherBytes = outChunkCipher.doFinal(plain);
+
+                        out.writeInt(outCipherBytes.length);
+                        out.write(outCipherBytes);
+                        outBytes += 4L + outCipherBytes.length;
+                        chunkIndex++;
+                        emitProgress("export_backup", fileName, originalName, encDone, encTotal, lastEmitRef, isFinal);
+                    }
+                    out.flush();
+                }
+
+                emitProgress("export_backup", fileName, originalName, encTotal, encTotal, lastEmitRef, true);
+                JSObject res = new JSObject();
+                res.put("success", true);
+                res.put("exportedName", originalName + BACKUP_EXT);
+                res.put("bytes", outBytes);
+                res.put("formatVersion", 2);
+                call.resolve(res);
+            } catch (OutOfMemoryError oom) {
+                call.reject("Memoria insuficiente al exportar el respaldo cifrado.");
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Error al exportar el respaldo cifrado.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void importEncryptedBackup(PluginCall call) {
+        String keyBase64 = call.getString("keyBase64");
+        if (keyBase64 == null || keyBase64.trim().isEmpty()) {
+            call.reject("No se pudo obtener la clave maestra de la bóveda.");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(call, intent, "handleImportEncryptedBackupResult");
+    }
+
+    @ActivityCallback
+    private void handleImportEncryptedBackupResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("CANCELLED");
+            return;
+        }
+
+        final Uri srcUri = result.getData().getData();
+        final String keyBase64 = call.getString("keyBase64");
+        final String backupPassword = call.getString("backupPassword");
+
+        executor.execute(() -> {
+            File partFile = null;
+            try {
+                SecretKeySpec vaultKey = decodeKey(keyBase64);
+                JSObject uriMeta = queryUriMetadata(srcUri);
+                long totalBytes = uriMeta.getLong("size", -1L);
+                String pickedName = uriMeta.getString("name", "respaldo.bovedafile");
+
+                ContentResolver resolver = getContext().getContentResolver();
+                String itemId;
+                String originalName;
+                String mimeType;
+                long originalSize;
+                long timestamp;
+                String album;
+                String category;
+                String nativeFileName;
+                File destFile;
+
+                try (InputStream rawIn = resolver.openInputStream(srcUri);
+                     DataInputStream in = rawIn != null ? new DataInputStream(new BufferedInputStream(rawIn, DEFAULT_CHUNK_SIZE)) : null) {
+                    if (in == null) {
+                        throw new Exception("No se pudo abrir el respaldo seleccionado.");
+                    }
+
+                    byte[] magic = new byte[MAGIC_HEADER.length];
+                    in.readFully(magic);
+                    boolean isV2 = Arrays.equals(magic, MAGIC_HEADER_V2);
+                    boolean isV1 = Arrays.equals(magic, MAGIC_HEADER);
+                    if (!isV2 && !isV1) {
+                        throw new Exception("Este archivo no es un respaldo cifrado válido (.bovedafile).");
+                    }
+
+                    long inDone = MAGIC_HEADER.length;
+                    SecretKeySpec srcKey;
+                    byte[] srcMetaAad;
+                    if (isV2) {
+                        if (backupPassword == null || backupPassword.isEmpty()) {
+                            throw new Exception("PASSWORD_REQUIRED");
+                        }
+                        int iterations = in.readInt();
+                        if (iterations < MIN_PBKDF2_ITERATIONS || iterations > MAX_PBKDF2_ITERATIONS) {
+                            throw new Exception("Parámetros de seguridad del respaldo inválidos.");
+                        }
+                        byte[] backupSalt = new byte[SALT_LEN];
+                        in.readFully(backupSalt);
+                        srcKey = deriveKeyPbkdf2HmacSha256(backupPassword, backupSalt, iterations);
+                        srcMetaAad = META_AAD_V2;
+                        inDone += 4L + SALT_LEN;
+                    } else {
+                        srcKey = vaultKey;
+                        srcMetaAad = META_AAD;
+                    }
+
+                    int chunkSize = in.readInt();
+                    if (chunkSize <= 0 || chunkSize > 16 * 1024 * 1024) {
+                        throw new Exception("Formato de respaldo cifrado dañado.");
+                    }
+                    byte[] srcBaseNonce = new byte[NONCE_LEN];
+                    in.readFully(srcBaseNonce);
+                    int encMetaLen = in.readInt();
+                    if (encMetaLen <= 0 || encMetaLen > 1024 * 1024) {
+                        throw new Exception("Cabecera del respaldo cifrado inválida.");
+                    }
+                    byte[] encMeta = new byte[encMetaLen];
+                    in.readFully(encMeta);
+                    inDone += 4L + NONCE_LEN + 4L + encMetaLen;
+
+                    byte[] metaPlain;
+                    try {
+                        Cipher metaCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                        metaCipher.init(Cipher.DECRYPT_MODE, srcKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(srcBaseNonce, 0L)));
+                        metaCipher.updateAAD(srcMetaAad);
+                        metaPlain = metaCipher.doFinal(encMeta);
+                    } catch (Exception authEx) {
+                        if (isV2) {
+                            throw new Exception("WRONG_PASSWORD");
+                        }
+                        throw new Exception("Este respaldo antiguo no pertenece a esta bóveda o la clave no coincide.");
+                    }
+
+                    JSONObject metaJson = new JSONObject(new String(metaPlain, StandardCharsets.UTF_8));
+                    String rawId = metaJson.optString("id", "");
+                    itemId = (!rawId.isEmpty() && rawId.matches("[A-Za-z0-9_-]+"))
+                        ? rawId
+                        : ("large_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8));
+                    originalName = metaJson.optString("name", pickedName.replace(BACKUP_EXT, ""));
+                    mimeType = metaJson.optString("mimeType", "application/octet-stream");
+                    originalSize = metaJson.optLong("size", 0L);
+                    timestamp = metaJson.optLong("timestamp", System.currentTimeMillis());
+                    album = metaJson.optString("album", "General");
+                    category = metaJson.optString("category", "other");
+
+                    File storageDir = getStorageDir();
+                    nativeFileName = itemId + BACKUP_EXT;
+                    destFile = new File(storageDir, nativeFileName);
+                    partFile = new File(storageDir, nativeFileName + ".part");
+
+                    long[] lastEmitRef = new long[] { 0L };
+                    emitProgress("import_backup", itemId, originalName, inDone, Math.max(inDone, totalBytes), lastEmitRef, true);
+
+                    try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(partFile), DEFAULT_CHUNK_SIZE))) {
+                        if (isV2) {
+                            // Re-cifrar hacia el formato interno BVDF v1 usando la clave maestra ACTUAL de la bóveda
+                            byte[] outBaseNonce = new byte[NONCE_LEN];
+                            secureRandom.nextBytes(outBaseNonce);
+                            Cipher outMetaCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                            outMetaCipher.init(Cipher.ENCRYPT_MODE, vaultKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(outBaseNonce, 0L)));
+                            outMetaCipher.updateAAD(META_AAD);
+                            byte[] outEncMeta = outMetaCipher.doFinal(metaPlain);
+
+                            out.write(MAGIC_HEADER);
+                            out.writeInt(chunkSize);
+                            out.write(outBaseNonce);
+                            out.writeInt(outEncMeta.length);
+                            out.write(outEncMeta);
+
+                            long chunkIndex = 1L;
+                            long plainTotal = 0L;
+                            // Leer con 1-bloque de anticipación para determinar isFinal incluso si totalBytes == -1
+                            int curCipherLen;
+                            try {
+                                curCipherLen = in.readInt();
+                            } catch (EOFException eof) {
+                                curCipherLen = -1;
+                            }
+                            while (curCipherLen != -1) {
+                                if (curCipherLen < 16 || curCipherLen > chunkSize + 1024) {
+                                    throw new Exception("Bloque del respaldo corrupto o inválido.");
+                                }
+                                byte[] inCipherBytes = new byte[curCipherLen];
+                                in.readFully(inCipherBytes);
+                                inDone += 4L + curCipherLen;
+
+                                int nextCipherLen;
+                                try {
+                                    nextCipherLen = in.readInt();
+                                } catch (EOFException eof) {
+                                    nextCipherLen = -1;
+                                }
+                                boolean isFinal = (nextCipherLen == -1);
+
+                                Cipher inChunkCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                                inChunkCipher.init(Cipher.DECRYPT_MODE, srcKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(srcBaseNonce, chunkIndex)));
+                                inChunkCipher.updateAAD(buildChunkAad(chunkIndex, isFinal));
+                                byte[] plain = inChunkCipher.doFinal(inCipherBytes);
+                                plainTotal += plain.length;
+
+                                Cipher outChunkCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                                outChunkCipher.init(Cipher.ENCRYPT_MODE, vaultKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(outBaseNonce, chunkIndex)));
+                                outChunkCipher.updateAAD(buildChunkAad(chunkIndex, isFinal));
+                                byte[] outCipherBytes = outChunkCipher.doFinal(plain);
+
+                                out.writeInt(outCipherBytes.length);
+                                out.write(outCipherBytes);
+
+                                chunkIndex++;
+                                curCipherLen = nextCipherLen;
+                                emitProgress("import_backup", itemId, originalName, inDone, Math.max(inDone, totalBytes), lastEmitRef, isFinal);
+                            }
+                            if (originalSize <= 0L) {
+                                originalSize = plainTotal;
+                            }
+                        } else {
+                            // Respaldo legado BVDF v1: copiar directamente verificado con vaultKey
+                            out.write(MAGIC_HEADER);
+                            out.writeInt(chunkSize);
+                            out.write(srcBaseNonce);
+                            out.writeInt(encMetaLen);
+                            out.write(encMeta);
+
+                            byte[] buf = new byte[DEFAULT_CHUNK_SIZE];
+                            int r;
+                            while ((r = in.read(buf)) != -1) {
+                                out.write(buf, 0, r);
+                                inDone += r;
+                                emitProgress("import_backup", itemId, originalName, inDone, Math.max(inDone, totalBytes), lastEmitRef, false);
+                            }
+                        }
+                        out.flush();
+                    }
+
+                    if (destFile.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        destFile.delete();
+                    }
+                    if (!partFile.renameTo(destFile)) {
+                        throw new Exception("No se pudo guardar el respaldo importado.");
+                    }
+                    partFile = null;
+                    emitProgress("import_backup", itemId, originalName, inDone, inDone, lastEmitRef, true);
+                }
+
+                JSObject res = new JSObject();
+                res.put("id", itemId);
+                res.put("fileName", nativeFileName);
+                res.put("name", originalName);
+                res.put("mimeType", mimeType);
+                res.put("size", originalSize);
+                res.put("encryptedSize", destFile.length());
+                res.put("timestamp", timestamp);
+                res.put("album", album);
+                res.put("category", category);
+                call.resolve(res);
+            } catch (OutOfMemoryError oom) {
+                if (partFile != null && partFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    partFile.delete();
+                }
+                call.reject("Memoria insuficiente al importar el respaldo cifrado.");
+            } catch (Exception e) {
+                if (partFile != null && partFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    partFile.delete();
+                }
+                call.reject(e.getMessage() != null ? e.getMessage() : "Error al importar el respaldo cifrado.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void decryptAndExportOriginal(PluginCall call) {
+        String fileName = sanitizeFileName(call.getString("fileName"));
+        String originalName = call.getString("originalName", "archivo");
+        String mimeType = call.getString("mimeType", "application/octet-stream");
+        String keyBase64 = call.getString("keyBase64");
+
+        if (fileName == null) {
+            call.reject("Referencia de archivo inválida.");
+            return;
+        }
+        if (keyBase64 == null || keyBase64.trim().isEmpty()) {
+            call.reject("No se pudo obtener la clave maestra de la bóveda.");
+            return;
+        }
+        File srcFile = new File(getStorageDir(), fileName);
+        if (!srcFile.exists()) {
+            call.reject("El archivo cifrado no existe en el almacenamiento interno.");
+            return;
+        }
+
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType((mimeType != null && !mimeType.trim().isEmpty()) ? mimeType.trim() : "application/octet-stream");
+        intent.putExtra(Intent.EXTRA_TITLE, (originalName != null && !originalName.trim().isEmpty()) ? originalName.trim() : "archivo");
+        startActivityForResult(call, intent, "handleDecryptAndExportResult");
+    }
+
+    @ActivityCallback
+    private void handleDecryptAndExportResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("CANCELLED");
+            return;
+        }
+
+        final Uri destUri = result.getData().getData();
+        final String fileName = sanitizeFileName(call.getString("fileName"));
+        final String originalName = call.getString("originalName", "archivo");
+        final String keyBase64 = call.getString("keyBase64");
+
+        executor.execute(() -> {
+            try {
+                if (fileName == null) {
+                    throw new IllegalArgumentException("Referencia de archivo inválida.");
+                }
+                SecretKeySpec secretKey = decodeKey(keyBase64);
+                File srcFile = new File(getStorageDir(), fileName);
+                if (!srcFile.exists()) {
+                    throw new Exception("No se encontró el archivo cifrado en el almacenamiento interno.");
+                }
+
+                long encTotal = srcFile.length();
+                long encDone = 0L;
+                long plainDone = 0L;
+                long[] lastEmitRef = new long[] { 0L };
+
+                ContentResolver resolver = getContext().getContentResolver();
+                try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(srcFile), DEFAULT_CHUNK_SIZE));
+                     OutputStream rawOut = resolver.openOutputStream(destUri);
+                     OutputStream out = rawOut != null ? new BufferedOutputStream(rawOut, DEFAULT_CHUNK_SIZE) : null) {
+                    if (out == null) {
+                        throw new Exception("No se pudo crear el archivo de destino.");
+                    }
+
+                    byte[] magic = new byte[MAGIC_HEADER.length];
+                    in.readFully(magic);
+                    if (!Arrays.equals(magic, MAGIC_HEADER)) {
+                        throw new Exception("Formato de archivo cifrado no reconocido.");
+                    }
+                    int chunkSize = in.readInt();
+                    if (chunkSize <= 0 || chunkSize > 16 * 1024 * 1024) {
+                        throw new Exception("Tamaño de bloque inválido.");
+                    }
+                    byte[] baseNonce = new byte[NONCE_LEN];
+                    in.readFully(baseNonce);
+                    int encMetaLen = in.readInt();
+                    if (encMetaLen <= 0 || encMetaLen > 1024 * 1024) {
+                        throw new Exception("Cabecera de metadatos inválida.");
+                    }
+                    byte[] encMeta = new byte[encMetaLen];
+                    in.readFully(encMeta);
+
+                    // Verificar autenticidad de la cabecera con la clave maestra
+                    Cipher metaCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                    metaCipher.init(Cipher.DECRYPT_MODE, secretKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(baseNonce, 0L)));
+                    metaCipher.updateAAD(META_AAD);
+                    metaCipher.doFinal(encMeta);
+
+                    encDone = MAGIC_HEADER.length + 4L + NONCE_LEN + 4L + encMetaLen;
+                    emitProgress("decrypt", fileName, originalName, encDone, encTotal, lastEmitRef, true);
+
+                    long chunkIndex = 1L;
+                    while (true) {
+                        int cipherLen;
+                        try {
+                            cipherLen = in.readInt();
+                        } catch (EOFException eof) {
+                            break;
+                        }
+                        if (cipherLen < 16 || cipherLen > chunkSize + 1024) {
+                            throw new Exception("Bloque cifrado corrupto o inválido.");
+                        }
+                        byte[] cipherBytes = new byte[cipherLen];
+                        in.readFully(cipherBytes);
+                        encDone += 4L + cipherLen;
+                        boolean isFinal = (encDone >= encTotal);
+
+                        Cipher chunkCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                        chunkCipher.init(Cipher.DECRYPT_MODE, secretKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(baseNonce, chunkIndex)));
+                        chunkCipher.updateAAD(buildChunkAad(chunkIndex, isFinal));
+                        byte[] plain = chunkCipher.doFinal(cipherBytes);
+
+                        if (plain.length > 0) {
+                            out.write(plain);
+                            plainDone += plain.length;
+                        }
+                        chunkIndex++;
+                        emitProgress("decrypt", fileName, originalName, encDone, encTotal, lastEmitRef, isFinal);
+                    }
+                    out.flush();
+                }
+
+                emitProgress("decrypt", fileName, originalName, encTotal, encTotal, lastEmitRef, true);
+                JSObject res = new JSObject();
+                res.put("success", true);
+                res.put("exportedName", originalName);
+                res.put("bytes", plainDone);
+                call.resolve(res);
+            } catch (OutOfMemoryError oom) {
+                call.reject("Memoria insuficiente al descifrar el archivo.");
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Error al descifrar y exportar el archivo.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void deleteLargeFiles(PluginCall call) {
+        JSArray arr = call.getArray("fileNames");
+        int deleted = 0;
+        if (arr != null) {
+            File storageDir = getStorageDir();
+            List<String> names = new ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) {
+                try {
+                    String safe = sanitizeFileName(arr.getString(i));
+                    if (safe != null) names.add(safe);
+                } catch (Exception ignored) {}
+            }
+            for (String safe : names) {
+                File f = new File(storageDir, safe);
+                if (f.exists() && f.delete()) {
+                    deleted++;
+                }
+            }
+        }
+        JSObject res = new JSObject();
+        res.put("deleted", deleted);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void clearAllLargeFiles(PluginCall call) {
+        File storageDir = getStorageDir();
+        File[] files = storageDir.listFiles();
+        int deleted = 0;
+        if (files != null) {
+            for (File f : files) {
+                if (f.isFile() && f.delete()) {
+                    deleted++;
+                }
+            }
+        }
+        JSObject res = new JSObject();
+        res.put("deleted", deleted);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void reencryptAllLargeFiles(PluginCall call) {
+        final String oldKeyBase64 = call.getString("oldKeyBase64");
+        final String newKeyBase64 = call.getString("newKeyBase64");
+        if (oldKeyBase64 == null || oldKeyBase64.trim().isEmpty() ||
+            newKeyBase64 == null || newKeyBase64.trim().isEmpty()) {
+            call.reject("Faltan las claves para re-cifrar los archivos grandes.");
+            return;
+        }
+
+        executor.execute(() -> {
+            int reencrypted = 0;
+            int failed = 0;
+            int total = 0;
+            try {
+                SecretKeySpec oldKey = decodeKey(oldKeyBase64);
+                SecretKeySpec newKey = decodeKey(newKeyBase64);
+                File storageDir = getStorageDir();
+                File[] files = storageDir.listFiles();
+                List<File> targets = new ArrayList<>();
+                if (files != null) {
+                    for (File f : files) {
+                        if (f.isFile() && f.getName().endsWith(BACKUP_EXT)) {
+                            targets.add(f);
+                        }
+                    }
+                }
+                total = targets.size();
+
+                for (File srcFile : targets) {
+                    File partFile = new File(storageDir, srcFile.getName() + ".rekey.part");
+                    try {
+                        long encTotal = srcFile.length();
+                        long encDone = 0L;
+                        long[] lastEmitRef = new long[] { 0L };
+                        String displayName = srcFile.getName();
+
+                        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(srcFile), DEFAULT_CHUNK_SIZE));
+                             DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(partFile), DEFAULT_CHUNK_SIZE))) {
+                            byte[] magic = new byte[MAGIC_HEADER.length];
+                            in.readFully(magic);
+                            if (!Arrays.equals(magic, MAGIC_HEADER)) {
+                                throw new Exception("Formato interno no reconocido.");
+                            }
+                            int chunkSize = in.readInt();
+                            if (chunkSize <= 0 || chunkSize > 16 * 1024 * 1024) {
+                                throw new Exception("Tamaño de bloque inválido.");
+                            }
+                            byte[] inBaseNonce = new byte[NONCE_LEN];
+                            in.readFully(inBaseNonce);
+                            int inEncMetaLen = in.readInt();
+                            if (inEncMetaLen <= 0 || inEncMetaLen > 1024 * 1024) {
+                                throw new Exception("Cabecera inválida.");
+                            }
+                            byte[] inEncMeta = new byte[inEncMetaLen];
+                            in.readFully(inEncMeta);
+
+                            Cipher inMetaCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                            inMetaCipher.init(Cipher.DECRYPT_MODE, oldKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(inBaseNonce, 0L)));
+                            inMetaCipher.updateAAD(META_AAD);
+                            byte[] metaPlain = inMetaCipher.doFinal(inEncMeta);
+                            encDone = MAGIC_HEADER.length + 4L + NONCE_LEN + 4L + inEncMetaLen;
+
+                            try {
+                                JSONObject metaJson = new JSONObject(new String(metaPlain, StandardCharsets.UTF_8));
+                                displayName = metaJson.optString("name", srcFile.getName());
+                            } catch (Exception ignored) {}
+
+                            emitProgress("rekey", srcFile.getName(), displayName, encDone, encTotal, lastEmitRef, true);
+
+                            byte[] outBaseNonce = new byte[NONCE_LEN];
+                            secureRandom.nextBytes(outBaseNonce);
+                            Cipher outMetaCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                            outMetaCipher.init(Cipher.ENCRYPT_MODE, newKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(outBaseNonce, 0L)));
+                            outMetaCipher.updateAAD(META_AAD);
+                            byte[] outEncMeta = outMetaCipher.doFinal(metaPlain);
+
+                            out.write(MAGIC_HEADER);
+                            out.writeInt(chunkSize);
+                            out.write(outBaseNonce);
+                            out.writeInt(outEncMeta.length);
+                            out.write(outEncMeta);
+
+                            long chunkIndex = 1L;
+                            while (true) {
+                                int inCipherLen;
+                                try {
+                                    inCipherLen = in.readInt();
+                                } catch (EOFException eof) {
+                                    break;
+                                }
+                                if (inCipherLen < 16 || inCipherLen > chunkSize + 1024) {
+                                    throw new Exception("Bloque corrupto.");
+                                }
+                                byte[] inCipherBytes = new byte[inCipherLen];
+                                in.readFully(inCipherBytes);
+                                encDone += 4L + inCipherLen;
+                                boolean isFinal = (encDone >= encTotal);
+
+                                Cipher inChunkCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                                inChunkCipher.init(Cipher.DECRYPT_MODE, oldKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(inBaseNonce, chunkIndex)));
+                                inChunkCipher.updateAAD(buildChunkAad(chunkIndex, isFinal));
+                                byte[] plain = inChunkCipher.doFinal(inCipherBytes);
+
+                                Cipher outChunkCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                                outChunkCipher.init(Cipher.ENCRYPT_MODE, newKey, new GCMParameterSpec(GCM_TAG_BITS, deriveNonce(outBaseNonce, chunkIndex)));
+                                outChunkCipher.updateAAD(buildChunkAad(chunkIndex, isFinal));
+                                byte[] outCipherBytes = outChunkCipher.doFinal(plain);
+
+                                out.writeInt(outCipherBytes.length);
+                                out.write(outCipherBytes);
+                                chunkIndex++;
+                                emitProgress("rekey", srcFile.getName(), displayName, encDone, encTotal, lastEmitRef, isFinal);
+                            }
+                            out.flush();
+                        }
+
+                        if (!partFile.renameTo(srcFile)) {
+                            // En algunos FS renameTo falla si destino existe; hacer respaldo temporal
+                            File oldTmp = new File(storageDir, srcFile.getName() + ".old.tmp");
+                            if (oldTmp.exists()) {
+                                //noinspection ResultOfMethodCallIgnored
+                                oldTmp.delete();
+                            }
+                            if (srcFile.renameTo(oldTmp)) {
+                                if (partFile.renameTo(srcFile)) {
+                                    //noinspection ResultOfMethodCallIgnored
+                                    oldTmp.delete();
+                                } else {
+                                    // Restaurar original si falla
+                                    //noinspection ResultOfMethodCallIgnored
+                                    oldTmp.renameTo(srcFile);
+                                    throw new Exception("No se pudo reemplazar el archivo re-cifrado.");
+                                }
+                            } else {
+                                throw new Exception("No se pudo reemplazar el archivo re-cifrado.");
+                            }
+                        }
+                        reencrypted++;
+                    } catch (Throwable fileErr) {
+                        failed++;
+                        if (partFile.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            partFile.delete();
+                        }
+                    }
+                }
+
+                JSObject res = new JSObject();
+                res.put("reencrypted", reencrypted);
+                res.put("failed", failed);
+                res.put("total", total);
+                call.resolve(res);
+            } catch (Throwable e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Error al re-cifrar los archivos grandes.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void getLargeFileInfo(PluginCall call) {
+        String fileName = sanitizeFileName(call.getString("fileName"));
+        JSObject res = new JSObject();
+        if (fileName == null) {
+            res.put("exists", false);
+            res.put("encryptedSize", 0L);
+            call.resolve(res);
+            return;
+        }
+        File f = new File(getStorageDir(), fileName);
+        res.put("exists", f.exists());
+        res.put("encryptedSize", f.exists() ? f.length() : 0L);
+        call.resolve(res);
+    }
+}
