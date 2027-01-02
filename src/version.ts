@@ -17,8 +17,8 @@ export const CURRENT_BUILD_NUMBER = 2050;
 export const CURRENT_RELEASE_DATE = '1 de enero de 2027';
 
 export const CURRENT_CHANGELOG: string[] = [
-  'Adaptación completa a tema claro y oscuro en bienvenida, reproductor de audio, visor y diálogos de eliminación.',
-  'Formato automático de almacenamiento en MB y GB según el tamaño en bóveda, perfil y avisos.',
+  'Copia de seguridad completa (.boveda) con un solo botón que incluye archivos grandes y elementos normales.',
+  'Restauración nativa segura tras restablecimiento de fábrica compatible con .boveda, .json y .bovedafile.',
 ];
 
 export const APP_VERSION_METADATA: VersionInfo = {

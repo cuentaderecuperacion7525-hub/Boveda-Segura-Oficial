@@ -3,12 +3,27 @@ import { exportMasterKeyRaw } from '../crypto/vaultCrypto';
 import { cancelFilePickerCleanup } from './autoLockService';
 
 export interface LargeFileProgress {
-  op: 'encrypt' | 'decrypt' | 'export_backup' | 'import_backup' | 'rekey';
+  op: 'encrypt' | 'decrypt' | 'export_backup' | 'import_backup' | 'rekey' | 'unified_export' | 'unified_inspect' | 'unified_import';
   id: string;
   name: string;
   bytesDone: number;
   bytesTotal: number;
   percent: number;
+}
+
+export type UnifiedBackupFormat =
+  | 'unified_bvbk'
+  | 'legacy_json'
+  | 'legacy_bovedafile_v1'
+  | 'legacy_bovedafile_v2';
+
+export interface UnifiedBackupInspectResult {
+  format: UnifiedBackupFormat;
+  sessionId: string;
+  fileName: string;
+  totalSize: number;
+  jsonSize: number;
+  largeFilesCount: number;
 }
 
 export interface LargeFileEncryptResult {
@@ -60,6 +75,31 @@ interface VaultLargeFilePluginInterface {
   clearPendingOriginalUri(options: { id: string }): Promise<{ cleared: boolean }>;
   clearAllLargeFiles(): Promise<{ deleted: number }>;
   getLargeFileInfo(options: { fileName: string }): Promise<{ exists: boolean; encryptedSize: number }>;
+  appendUnifiedBackupJsonChunk(options: {
+    sessionKey: string;
+    chunk: string;
+    isFirst: boolean;
+  }): Promise<{ success: boolean }>;
+  finalizeUnifiedBackup(options: {
+    sessionKey: string;
+    filename: string;
+    largeFileNames?: string[];
+  }): Promise<{ success: boolean; filename: string; path: string; bytes: number; largeFilesCount: number }>;
+  pickAndInspectUnifiedBackup(): Promise<UnifiedBackupInspectResult>;
+  readRestoredJsonChunk(options: {
+    sessionId: string;
+    offset: number;
+    length: number;
+  }): Promise<{ chunkBase64: string; bytesRead: number }>;
+  restoreUnifiedLargeFiles(options: {
+    sessionId: string;
+  }): Promise<{ success: boolean; restoredCount: number; restoredFiles: string[] }>;
+  importLegacyBovedafileFromSession(options: {
+    sessionId: string;
+    keyBase64: string;
+    backupPassword?: string;
+  }): Promise<LargeFileEncryptResult>;
+  cleanupUnifiedRestoreSession(options: { sessionId: string }): Promise<{ cleaned: boolean }>;
   addListener(
     eventName: 'largeFileProgress',
     listenerFunc: (data: LargeFileProgress) => void
@@ -314,3 +354,193 @@ export async function clearAllNativeLargeFiles(): Promise<void> {
     console.warn('Error clearing native large files:', err);
   }
 }
+
+function base64ToUint8Array(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const len = binary.length;
+  const out = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+export async function exportUnifiedBackupWithNative(
+  backupBlob: Blob,
+  largeFileNames: string[],
+  filename: string,
+  onProgress?: (percent: number, phaseText?: string) => void
+): Promise<{ success: boolean; filename: string; path: string; bytes: number; largeFilesCount: number }> {
+  if (!isNativeLargeFileSupported()) {
+    throw new Error('La exportación unificada está disponible en la app Android.');
+  }
+
+  const sessionKey = `unified_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const chunkSize = 512 * 1024;
+  const totalJsonSize = backupBlob.size;
+
+  (window as any).__isProcessingBackup = true;
+  let removeListener: (() => void) | null = null;
+  try {
+    if (onProgress) {
+      removeListener = await addLargeFileProgressListener((p) => {
+        if (p.op === 'unified_export') {
+          const mappedPct = Math.min(99, 45 + Math.round((p.percent || 0) * 0.54));
+          onProgress(mappedPct, `Empaquetando copia en Descargas (${p.percent || 0}%)...`);
+        }
+      });
+    }
+
+    let offset = 0;
+    let isFirst = true;
+    while (offset < totalJsonSize || isFirst) {
+      const nextOffset = Math.min(offset + chunkSize, totalJsonSize);
+      const buf = totalJsonSize > 0 ? await backupBlob.slice(offset, nextOffset).arrayBuffer() : new ArrayBuffer(0);
+      const chunkB64 = buf.byteLength > 0 ? arrayBufferToBase64(buf) : '';
+      await VaultLargeFile.appendUnifiedBackupJsonChunk({
+        sessionKey,
+        chunk: chunkB64,
+        isFirst,
+      });
+      isFirst = false;
+      offset = nextOffset;
+      if (onProgress && totalJsonSize > 0) {
+        const prepPct = Math.min(45, Math.round((offset / totalJsonSize) * 45));
+        onProgress(prepPct, `Preparando copia de seguridad (${Math.round((offset / totalJsonSize) * 100)}%)...`);
+      }
+      if (offset >= totalJsonSize) break;
+    }
+
+    const res = await VaultLargeFile.finalizeUnifiedBackup({
+      sessionKey,
+      filename,
+      largeFileNames,
+    });
+    if (onProgress) onProgress(100, '¡Copia de seguridad guardada!');
+    return res;
+  } finally {
+    if (removeListener) removeListener();
+    setTimeout(() => {
+      (window as any).__isProcessingBackup = false;
+    }, 800);
+  }
+}
+
+export async function pickAndInspectUnifiedBackup(): Promise<UnifiedBackupInspectResult | null> {
+  if (!isNativeLargeFileSupported()) {
+    return null;
+  }
+  beginNativePicker();
+  try {
+    return await VaultLargeFile.pickAndInspectUnifiedBackup();
+  } catch (err: any) {
+    if (String(err?.message || err).includes('CANCELLED')) {
+      return null;
+    }
+    throw err;
+  } finally {
+    endNativePicker();
+  }
+}
+
+export interface NativeJsonBlobAdapter {
+  size: number;
+  slice: (start?: number, end?: number) => {
+    arrayBuffer: () => Promise<ArrayBuffer>;
+    text: () => Promise<string>;
+  };
+}
+
+export function createNativeJsonBlobAdapter(sessionId: string, jsonSize: number): NativeJsonBlobAdapter {
+  const utf8Decoder = new TextDecoder('utf-8');
+  return {
+    size: jsonSize,
+    slice(start = 0, end = jsonSize) {
+      const safeStart = Math.max(0, Math.min(start, jsonSize));
+      const safeEnd = Math.max(safeStart, Math.min(end, jsonSize));
+      const totalRequested = safeEnd - safeStart;
+      return {
+        async arrayBuffer(): Promise<ArrayBuffer> {
+          if (totalRequested <= 0) return new ArrayBuffer(0);
+          const result = new Uint8Array(totalRequested);
+          let written = 0;
+          while (written < totalRequested) {
+            const toRead = Math.min(4 * 1024 * 1024, totalRequested - written);
+            const res = await VaultLargeFile.readRestoredJsonChunk({
+              sessionId,
+              offset: safeStart + written,
+              length: toRead,
+            });
+            if (!res.chunkBase64 || res.bytesRead <= 0) break;
+            const decoded = base64ToUint8Array(res.chunkBase64);
+            const copyLen = Math.min(decoded.length, totalRequested - written);
+            result.set(decoded.subarray(0, copyLen), written);
+            written += copyLen;
+            if (copyLen < toRead) break;
+          }
+          return written === totalRequested ? result.buffer : result.slice(0, written).buffer;
+        },
+        async text(): Promise<string> {
+          const buf = await this.arrayBuffer();
+          return utf8Decoder.decode(buf);
+        },
+      };
+    },
+  };
+}
+
+export async function restoreUnifiedLargeFiles(
+  sessionId: string
+): Promise<{ success: boolean; restoredCount: number; restoredFiles: string[] }> {
+  if (!isNativeLargeFileSupported()) {
+    return { success: true, restoredCount: 0, restoredFiles: [] };
+  }
+  (window as any).__isProcessingBackup = true;
+  try {
+    return await VaultLargeFile.restoreUnifiedLargeFiles({ sessionId });
+  } finally {
+    setTimeout(() => {
+      (window as any).__isProcessingBackup = false;
+    }, 600);
+  }
+}
+
+export async function importLegacyBovedafileFromSession(
+  sessionId: string,
+  masterKey: CryptoKey,
+  backupPassword?: string
+): Promise<LargeFileEncryptResult> {
+  if (!isNativeLargeFileSupported()) {
+    throw new Error('La importación de respaldos .bovedafile está disponible en la app Android.');
+  }
+  const keyBase64 = await getKeyBase64(masterKey);
+  (window as any).__isProcessingBackup = true;
+  try {
+    return await VaultLargeFile.importLegacyBovedafileFromSession({
+      sessionId,
+      keyBase64,
+      backupPassword: backupPassword || '',
+    });
+  } catch (err: any) {
+    const msg = String(err?.message || err);
+    if (msg.includes('PASSWORD_REQUIRED')) {
+      throw new Error('Este respaldo requiere la contraseña/PIN que le asignaste al exportarlo.');
+    }
+    if (msg.includes('WRONG_PASSWORD')) {
+      throw new Error('Contraseña incorrecta para este respaldo .bovedafile.');
+    }
+    throw err;
+  } finally {
+    setTimeout(() => {
+      (window as any).__isProcessingBackup = false;
+    }, 600);
+  }
+}
+
+export async function cleanupUnifiedRestoreSession(sessionId?: string | null): Promise<void> {
+  if (!isNativeLargeFileSupported() || !sessionId) return;
+  try {
+    await VaultLargeFile.cleanupUnifiedRestoreSession({ sessionId });
+  } catch {}
+}
+

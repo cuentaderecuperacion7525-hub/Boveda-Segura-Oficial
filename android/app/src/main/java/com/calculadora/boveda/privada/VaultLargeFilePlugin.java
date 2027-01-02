@@ -5,6 +5,7 @@ import android.app.PendingIntent;
 import android.app.RecoverableSecurityException;
 import android.content.ContentResolver;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentSender;
@@ -12,6 +13,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.StatFs;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
@@ -34,6 +36,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -78,10 +81,30 @@ public class VaultLargeFilePlugin extends Plugin {
     private static final int NONCE_LEN = 12;
     private static final long PROGRESS_THROTTLE_MS = 140L;
     private static final String BACKUP_EXT = ".bovedafile";
+    private static final byte[] UNIFIED_MAGIC = new byte[] { 'B', 'V', 'B', 'K', 1 };
+
+    private static class UnifiedRestoreSession {
+        final Uri uri;
+        final String fileName;
+        final long totalSize;
+        final String format;
+        final long jsonLength;
+        final int largeFilesCount;
+
+        UnifiedRestoreSession(Uri uri, String fileName, long totalSize, String format, long jsonLength, int largeFilesCount) {
+            this.uri = uri;
+            this.fileName = fileName;
+            this.totalSize = totalSize;
+            this.format = format;
+            this.jsonLength = jsonLength;
+            this.largeFilesCount = largeFilesCount;
+        }
+    }
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final SecureRandom secureRandom = new SecureRandom();
     private final Map<String, Uri> pendingOriginalUris = new ConcurrentHashMap<>();
+    private final Map<String, UnifiedRestoreSession> unifiedRestoreSessions = new ConcurrentHashMap<>();
 
     private File getStorageDir() {
         File dir = new File(getContext().getFilesDir(), STORAGE_DIR_NAME);
@@ -620,23 +643,34 @@ public class VaultLargeFilePlugin extends Plugin {
         final String backupPassword = call.getString("backupPassword");
 
         executor.execute(() -> {
-            File partFile = null;
             try {
-                SecretKeySpec vaultKey = decodeKey(keyBase64);
                 JSObject uriMeta = queryUriMetadata(srcUri);
                 long totalBytes = uriMeta.optLong("size", -1L);
                 String pickedName = uriMeta.getString("name", "respaldo.bovedafile");
+                JSObject res = importBovedafileFromUri(srcUri, pickedName, totalBytes, keyBase64, backupPassword);
+                call.resolve(res);
+            } catch (OutOfMemoryError oom) {
+                call.reject("Memoria insuficiente al importar el respaldo cifrado.");
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Error al importar el respaldo cifrado.");
+            }
+        });
+    }
 
-                ContentResolver resolver = getContext().getContentResolver();
-                String itemId;
-                String originalName;
-                String mimeType;
-                long originalSize;
-                long timestamp;
-                String album;
-                String category;
-                String nativeFileName;
-                File destFile;
+    private JSObject importBovedafileFromUri(Uri srcUri, String pickedName, long totalBytes, String keyBase64, String backupPassword) throws Exception {
+        File partFile = null;
+        try {
+            SecretKeySpec vaultKey = decodeKey(keyBase64);
+            ContentResolver resolver = getContext().getContentResolver();
+            String itemId;
+            String originalName;
+            String mimeType;
+            long originalSize;
+            long timestamp;
+            String album;
+            String category;
+            String nativeFileName;
+            File destFile;
 
                 try (InputStream rawIn = resolver.openInputStream(srcUri);
                      DataInputStream in = rawIn != null ? new DataInputStream(new BufferedInputStream(rawIn, DEFAULT_CHUNK_SIZE)) : null) {
@@ -822,21 +856,15 @@ public class VaultLargeFilePlugin extends Plugin {
                 res.put("timestamp", timestamp);
                 res.put("album", album);
                 res.put("category", category);
-                call.resolve(res);
-            } catch (OutOfMemoryError oom) {
-                if (partFile != null && partFile.exists()) {
-                    //noinspection ResultOfMethodCallIgnored
-                    partFile.delete();
-                }
-                call.reject("Memoria insuficiente al importar el respaldo cifrado.");
-            } catch (Exception e) {
-                if (partFile != null && partFile.exists()) {
-                    //noinspection ResultOfMethodCallIgnored
-                    partFile.delete();
-                }
-                call.reject(e.getMessage() != null ? e.getMessage() : "Error al importar el respaldo cifrado.");
+                return res;
             }
-        });
+        } catch (Exception e) {
+            if (partFile != null && partFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                partFile.delete();
+            }
+            throw e;
+        }
     }
 
     @PluginMethod
@@ -1520,5 +1548,636 @@ public class VaultLargeFilePlugin extends Plugin {
         res.put("exists", f.exists());
         res.put("encryptedSize", f.exists() ? f.length() : 0L);
         call.resolve(res);
+    }
+
+    private String sanitizeSessionKey(String raw) {
+        if (raw == null) return "default";
+        String s = raw.replaceAll("[^A-Za-z0-9_-]", "");
+        return s.isEmpty() ? "default" : s;
+    }
+
+    private File getUnifiedJsonTempFile(String sessionKey) {
+        return new File(getContext().getCacheDir(), "unified_json_" + sanitizeSessionKey(sessionKey) + ".tmp");
+    }
+
+    private File getRestoredJsonCacheFile(String sessionId) {
+        return new File(getContext().getCacheDir(), "restore_json_" + sanitizeSessionKey(sessionId) + ".json");
+    }
+
+    private void skipFully(InputStream in, long bytesToSkip) throws Exception {
+        long remaining = bytesToSkip;
+        byte[] discard = new byte[65536];
+        while (remaining > 0L) {
+            long skipped = in.skip(remaining);
+            if (skipped > 0L) {
+                remaining -= skipped;
+                continue;
+            }
+            int toRead = (int) Math.min(discard.length, remaining);
+            int r = in.read(discard, 0, toRead);
+            if (r == -1) {
+                throw new EOFException("Fin inesperado del archivo de respaldo.");
+            }
+            remaining -= r;
+        }
+    }
+
+    @PluginMethod
+    public void appendUnifiedBackupJsonChunk(PluginCall call) {
+        final String sessionKey = sanitizeSessionKey(call.getString("sessionKey", "default"));
+        final String chunk = call.getString("chunk", "");
+        final boolean isFirst = call.getBoolean("isFirst", false);
+
+        executor.execute(() -> {
+            try {
+                File tmp = getUnifiedJsonTempFile(sessionKey);
+                if (isFirst && tmp.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                }
+                if (chunk != null && !chunk.isEmpty()) {
+                    int commaIdx = chunk.indexOf(",");
+                    String rawChunk = commaIdx >= 0 ? chunk.substring(commaIdx + 1) : chunk;
+                    byte[] decoded = Base64.decode(rawChunk, Base64.DEFAULT);
+                    try (FileOutputStream fos = new FileOutputStream(tmp, true);
+                         BufferedOutputStream bos = new BufferedOutputStream(fos, 262144)) {
+                        bos.write(decoded);
+                        bos.flush();
+                    }
+                }
+                JSObject res = new JSObject();
+                res.put("success", true);
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Error al escribir bloque temporal del respaldo.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void finalizeUnifiedBackup(PluginCall call) {
+        final String sessionKey = sanitizeSessionKey(call.getString("sessionKey", "default"));
+        final String rawFilename = call.getString("filename", "Boveda_Respaldo.boveda");
+        final String filename = (rawFilename != null && !rawFilename.trim().isEmpty())
+            ? rawFilename.trim()
+            : "Boveda_Respaldo.boveda";
+        final JSArray requestedLargeFiles = call.getArray("largeFileNames");
+
+        executor.execute(() -> {
+            File jsonTmp = getUnifiedJsonTempFile(sessionKey);
+            ContentResolver resolver = getContext().getContentResolver();
+            Uri mediaStoreUri = null;
+            File legacyDestFile = null;
+            try {
+                if (!jsonTmp.exists()) {
+                    throw new Exception("No se encontró el contenido base del respaldo.");
+                }
+                long jsonLength = jsonTmp.length();
+
+                List<File> largeFilesToPack = new ArrayList<>();
+                File storageDir = getStorageDir();
+                if (requestedLargeFiles != null) {
+                    for (int i = 0; i < requestedLargeFiles.length(); i++) {
+                        String safeName = sanitizeFileName(requestedLargeFiles.optString(i, null));
+                        if (safeName != null) {
+                            File lf = new File(storageDir, safeName);
+                            if (lf.exists() && lf.isFile() && lf.length() > 0L) {
+                                largeFilesToPack.add(lf);
+                            }
+                        }
+                    }
+                } else {
+                    File[] dirFiles = storageDir.listFiles();
+                    if (dirFiles != null) {
+                        for (File lf : dirFiles) {
+                            if (lf.isFile() && lf.getName().endsWith(BACKUP_EXT) && lf.length() > 0L) {
+                                largeFilesToPack.add(lf);
+                            }
+                        }
+                    }
+                }
+
+                long totalExpectedBytes = UNIFIED_MAGIC.length + 8L + jsonLength + 4L;
+                for (File lf : largeFilesToPack) {
+                    byte[] nameBytes = lf.getName().getBytes(StandardCharsets.UTF_8);
+                    totalExpectedBytes += 4L + nameBytes.length + 8L + lf.length();
+                }
+
+                try {
+                    StatFs statFs = new StatFs(Environment.getExternalStorageDirectory().getAbsolutePath());
+                    long avail = statFs.getAvailableBytes();
+                    if (avail > 0L && avail < totalExpectedBytes + (4L * 1024L * 1024L)) {
+                        throw new Exception("Espacio insuficiente en el teléfono para guardar la copia de seguridad en Descargas.");
+                    }
+                } catch (Exception spaceEx) {
+                    if (spaceEx.getMessage() != null && spaceEx.getMessage().contains("Espacio insuficiente")) {
+                        throw spaceEx;
+                    }
+                }
+
+                OutputStream targetOut = null;
+                String savedPath = null;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                    try {
+                        mediaStoreUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    } catch (Exception e) {
+                        values.remove(MediaStore.Downloads.RELATIVE_PATH);
+                        mediaStoreUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    }
+                    if (mediaStoreUri != null) {
+                        targetOut = resolver.openOutputStream(mediaStoreUri);
+                        savedPath = Environment.DIRECTORY_DOWNLOADS + "/" + filename;
+                    }
+                }
+
+                if (targetOut == null) {
+                    File downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    if (downloadDir != null && !downloadDir.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        downloadDir.mkdirs();
+                    }
+                    legacyDestFile = new File(downloadDir, filename);
+                    int counter = 1;
+                    while (legacyDestFile.exists()) {
+                        String nameOnly = filename.contains(".") ? filename.substring(0, filename.lastIndexOf('.')) : filename;
+                        String ext = filename.contains(".") ? filename.substring(filename.lastIndexOf('.')) : "";
+                        legacyDestFile = new File(downloadDir, nameOnly + "_" + counter + ext);
+                        counter++;
+                    }
+                    targetOut = new FileOutputStream(legacyDestFile);
+                    savedPath = legacyDestFile.getAbsolutePath();
+                }
+
+                long[] lastEmitRef = new long[] { 0L };
+                long writtenBytes = 0L;
+                emitProgress("unified_export", sessionKey, filename, 0L, totalExpectedBytes, lastEmitRef, true);
+
+                try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(targetOut, DEFAULT_CHUNK_SIZE))) {
+                    out.write(UNIFIED_MAGIC);
+                    out.writeLong(jsonLength);
+                    writtenBytes += UNIFIED_MAGIC.length + 8L;
+
+                    byte[] buf = new byte[DEFAULT_CHUNK_SIZE];
+                    try (InputStream jsonIn = new BufferedInputStream(new FileInputStream(jsonTmp), DEFAULT_CHUNK_SIZE)) {
+                        int r;
+                        while ((r = jsonIn.read(buf)) != -1) {
+                            out.write(buf, 0, r);
+                            writtenBytes += r;
+                            emitProgress("unified_export", sessionKey, filename, writtenBytes, totalExpectedBytes, lastEmitRef, false);
+                        }
+                    }
+
+                    out.writeInt(largeFilesToPack.size());
+                    writtenBytes += 4L;
+
+                    for (File lf : largeFilesToPack) {
+                        byte[] nameBytes = lf.getName().getBytes(StandardCharsets.UTF_8);
+                        out.writeInt(nameBytes.length);
+                        out.write(nameBytes);
+                        out.writeLong(lf.length());
+                        writtenBytes += 4L + nameBytes.length + 8L;
+
+                        try (InputStream lfIn = new BufferedInputStream(new FileInputStream(lf), DEFAULT_CHUNK_SIZE)) {
+                            int r;
+                            while ((r = lfIn.read(buf)) != -1) {
+                                out.write(buf, 0, r);
+                                writtenBytes += r;
+                                emitProgress("unified_export", sessionKey, filename, writtenBytes, totalExpectedBytes, lastEmitRef, false);
+                            }
+                        }
+                    }
+                    out.flush();
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaStoreUri != null) {
+                    ContentValues doneValues = new ContentValues();
+                    doneValues.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    resolver.update(mediaStoreUri, doneValues, null, null);
+                }
+
+                emitProgress("unified_export", sessionKey, filename, totalExpectedBytes, totalExpectedBytes, lastEmitRef, true);
+
+                JSObject res = new JSObject();
+                res.put("success", true);
+                res.put("filename", filename);
+                res.put("path", savedPath != null ? savedPath : filename);
+                res.put("bytes", writtenBytes);
+                res.put("largeFilesCount", largeFilesToPack.size());
+                call.resolve(res);
+            } catch (Exception e) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaStoreUri != null) {
+                    try {
+                        resolver.delete(mediaStoreUri, null, null);
+                    } catch (Exception ignored) {}
+                }
+                if (legacyDestFile != null && legacyDestFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    legacyDestFile.delete();
+                }
+                call.reject(e.getMessage() != null ? e.getMessage() : "Error al generar copia de seguridad unificada.");
+            } finally {
+                if (jsonTmp.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    jsonTmp.delete();
+                }
+            }
+        });
+    }
+
+    @PluginMethod
+    public void pickAndInspectUnifiedBackup(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(call, intent, "handlePickUnifiedBackupResult");
+    }
+
+    @ActivityCallback
+    private void handlePickUnifiedBackupResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("CANCELLED");
+            return;
+        }
+
+        final Uri srcUri = result.getData().getData();
+        executor.execute(() -> {
+            String sessionId = UUID.randomUUID().toString().replace("-", "");
+            File cachedJson = getRestoredJsonCacheFile(sessionId);
+            try {
+                try {
+                    getContext().getContentResolver().takePersistableUriPermission(
+                        srcUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    );
+                } catch (Exception ignored) {}
+
+                JSObject uriMeta = queryUriMetadata(srcUri);
+                String pickedName = uriMeta.getString("name", "respaldo.boveda");
+                long totalSize = uriMeta.optLong("size", -1L);
+                ContentResolver resolver = getContext().getContentResolver();
+
+                try (InputStream rawIn = resolver.openInputStream(srcUri);
+                     DataInputStream in = rawIn != null ? new DataInputStream(new BufferedInputStream(rawIn, DEFAULT_CHUNK_SIZE)) : null) {
+                    if (in == null) {
+                        throw new Exception("No se pudo abrir el archivo de respaldo seleccionado.");
+                    }
+
+                    byte[] peek = new byte[5];
+                    int peekLen = readUpTo(in, peek, 0, 5);
+                    if (peekLen == 0) {
+                        throw new Exception("El archivo seleccionado está vacío (0 bytes).");
+                    }
+
+                    if (peekLen == 5 && Arrays.equals(peek, UNIFIED_MAGIC)) {
+                        long jsonLength = in.readLong();
+                        if (jsonLength <= 0L || jsonLength > 2L * 1024L * 1024L * 1024L) {
+                            throw new Exception("Cabecera JSON inválida dentro de la copia .boveda.");
+                        }
+
+                        long[] lastEmitRef = new long[] { 0L };
+                        long copied = 0L;
+                        byte[] buf = new byte[DEFAULT_CHUNK_SIZE];
+                        try (OutputStream jsonOut = new BufferedOutputStream(new FileOutputStream(cachedJson), DEFAULT_CHUNK_SIZE)) {
+                            while (copied < jsonLength) {
+                                int toRead = (int) Math.min(buf.length, jsonLength - copied);
+                                int r = in.read(buf, 0, toRead);
+                                if (r == -1) {
+                                    throw new EOFException("La copia de seguridad .boveda está incompleta o dañada.");
+                                }
+                                jsonOut.write(buf, 0, r);
+                                copied += r;
+                                emitProgress("unified_inspect", sessionId, pickedName, copied, jsonLength, lastEmitRef, false);
+                            }
+                            jsonOut.flush();
+                        }
+
+                        int largeCount = in.readInt();
+                        if (largeCount < 0 || largeCount > 10000) {
+                            throw new Exception("Índice de archivos grandes inválido en la copia .boveda.");
+                        }
+                        emitProgress("unified_inspect", sessionId, pickedName, jsonLength, jsonLength, lastEmitRef, true);
+
+                        UnifiedRestoreSession session = new UnifiedRestoreSession(
+                            srcUri, pickedName, totalSize, "unified_bvbk", jsonLength, largeCount
+                        );
+                        unifiedRestoreSessions.put(sessionId, session);
+
+                        JSObject res = new JSObject();
+                        res.put("format", "unified_bvbk");
+                        res.put("sessionId", sessionId);
+                        res.put("fileName", pickedName);
+                        res.put("totalSize", totalSize);
+                        res.put("jsonSize", jsonLength);
+                        res.put("largeFilesCount", largeCount);
+                        call.resolve(res);
+                        return;
+                    }
+
+                    if (peekLen == 5 && (Arrays.equals(peek, MAGIC_HEADER_V2) || Arrays.equals(peek, MAGIC_HEADER))) {
+                        String fmt = Arrays.equals(peek, MAGIC_HEADER_V2) ? "legacy_bovedafile_v2" : "legacy_bovedafile_v1";
+                        UnifiedRestoreSession session = new UnifiedRestoreSession(
+                            srcUri, pickedName, totalSize, fmt, 0L, 1
+                        );
+                        unifiedRestoreSessions.put(sessionId, session);
+
+                        JSObject res = new JSObject();
+                        res.put("format", fmt);
+                        res.put("sessionId", sessionId);
+                        res.put("fileName", pickedName);
+                        res.put("totalSize", totalSize);
+                        res.put("jsonSize", 0L);
+                        res.put("largeFilesCount", 1);
+                        call.resolve(res);
+                        return;
+                    }
+
+                    // Detectar JSON (permitiendo BOM UTF-8 y espacios iniciales)
+                    int firstMeaningfulIdx = 0;
+                    if (peekLen >= 3 && (peek[0] & 0xFF) == 0xEF && (peek[1] & 0xFF) == 0xBB && (peek[2] & 0xFF) == 0xBF) {
+                        firstMeaningfulIdx = 3;
+                    }
+                    while (firstMeaningfulIdx < peekLen &&
+                        (peek[firstMeaningfulIdx] == ' ' || peek[firstMeaningfulIdx] == '\n' ||
+                         peek[firstMeaningfulIdx] == '\r' || peek[firstMeaningfulIdx] == '\t')) {
+                        firstMeaningfulIdx++;
+                    }
+                    if (firstMeaningfulIdx < peekLen && (peek[firstMeaningfulIdx] == '{' || peek[firstMeaningfulIdx] == '[')) {
+                        long[] lastEmitRef = new long[] { 0L };
+                        long totalWritten = 0L;
+                        try (OutputStream jsonOut = new BufferedOutputStream(new FileOutputStream(cachedJson), DEFAULT_CHUNK_SIZE)) {
+                            jsonOut.write(peek, 0, peekLen);
+                            totalWritten += peekLen;
+                            byte[] buf = new byte[DEFAULT_CHUNK_SIZE];
+                            int r;
+                            while ((r = in.read(buf)) != -1) {
+                                jsonOut.write(buf, 0, r);
+                                totalWritten += r;
+                                if (totalSize > 0L) {
+                                    emitProgress("unified_inspect", sessionId, pickedName, totalWritten, totalSize, lastEmitRef, false);
+                                }
+                            }
+                            jsonOut.flush();
+                        }
+                        UnifiedRestoreSession session = new UnifiedRestoreSession(
+                            srcUri, pickedName, totalWritten, "legacy_json", totalWritten, 0
+                        );
+                        unifiedRestoreSessions.put(sessionId, session);
+
+                        JSObject res = new JSObject();
+                        res.put("format", "legacy_json");
+                        res.put("sessionId", sessionId);
+                        res.put("fileName", pickedName);
+                        res.put("totalSize", totalWritten);
+                        res.put("jsonSize", totalWritten);
+                        res.put("largeFilesCount", 0);
+                        call.resolve(res);
+                        return;
+                    }
+
+                    throw new Exception("El archivo seleccionado no es una copia de seguridad válida (.boveda, .json o .bovedafile).");
+                }
+            } catch (Exception e) {
+                if (cachedJson.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    cachedJson.delete();
+                }
+                unifiedRestoreSessions.remove(sessionId);
+                call.reject(e.getMessage() != null ? e.getMessage() : "Error al inspeccionar el archivo de respaldo.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void readRestoredJsonChunk(PluginCall call) {
+        final String sessionId = call.getString("sessionId");
+        final long offset = call.getLong("offset", 0L);
+        final int requestedLength = call.getInt("length", 1024 * 1024);
+
+        if (sessionId == null || sessionId.trim().isEmpty()) {
+            call.reject("Sesión de restauración inválida.");
+            return;
+        }
+        executor.execute(() -> {
+            File cachedJson = getRestoredJsonCacheFile(sessionId);
+            if (!cachedJson.exists()) {
+                call.reject("El archivo temporal de respaldo ya no está disponible.");
+                return;
+            }
+            int safeLen = Math.max(1, Math.min(requestedLength, 8 * 1024 * 1024));
+            try (RandomAccessFile raf = new RandomAccessFile(cachedJson, "r")) {
+                long fileLen = raf.length();
+                if (offset < 0L || offset >= fileLen) {
+                    JSObject empty = new JSObject();
+                    empty.put("chunkBase64", "");
+                    empty.put("bytesRead", 0);
+                    call.resolve(empty);
+                    return;
+                }
+                raf.seek(offset);
+                int toRead = (int) Math.min(safeLen, fileLen - offset);
+                byte[] buf = new byte[toRead];
+                int totalRead = 0;
+                while (totalRead < toRead) {
+                    int r = raf.read(buf, totalRead, toRead - totalRead);
+                    if (r == -1) break;
+                    totalRead += r;
+                }
+                String b64 = Base64.encodeToString(buf, 0, totalRead, Base64.NO_WRAP);
+                JSObject res = new JSObject();
+                res.put("chunkBase64", b64);
+                res.put("bytesRead", totalRead);
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Error al leer fragmento de respaldo.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void restoreUnifiedLargeFiles(PluginCall call) {
+        final String sessionId = call.getString("sessionId");
+        if (sessionId == null || !unifiedRestoreSessions.containsKey(sessionId)) {
+            call.reject("La sesión de restauración expiró. Selecciona el archivo nuevamente.");
+            return;
+        }
+        final UnifiedRestoreSession session = unifiedRestoreSessions.get(sessionId);
+        if (session == null) {
+            call.reject("Sesión de restauración inválida.");
+            return;
+        }
+
+        executor.execute(() -> {
+            List<File> pendingParts = new ArrayList<>();
+            try {
+                if (!"unified_bvbk".equals(session.format) || session.largeFilesCount <= 0) {
+                    JSObject res = new JSObject();
+                    res.put("success", true);
+                    res.put("restoredCount", 0);
+                    res.put("restoredFiles", new JSArray());
+                    call.resolve(res);
+                    return;
+                }
+
+                ContentResolver resolver = getContext().getContentResolver();
+                File storageDir = getStorageDir();
+                long largePayloadEstimate = session.totalSize > (UNIFIED_MAGIC.length + 8L + session.jsonLength + 4L)
+                    ? (session.totalSize - UNIFIED_MAGIC.length - 8L - session.jsonLength - 4L)
+                    : 0L;
+
+                if (largePayloadEstimate > 0L) {
+                    try {
+                        StatFs statFs = new StatFs(storageDir.getAbsolutePath());
+                        long avail = statFs.getAvailableBytes();
+                        if (avail > 0L && avail < largePayloadEstimate + (4L * 1024L * 1024L)) {
+                            throw new Exception("Espacio insuficiente en el teléfono para restaurar los archivos grandes.");
+                        }
+                    } catch (Exception spaceEx) {
+                        if (spaceEx.getMessage() != null && spaceEx.getMessage().contains("Espacio insuficiente")) {
+                            throw spaceEx;
+                        }
+                    }
+                }
+
+                int restoredCount = 0;
+                JSArray restoredNames = new JSArray();
+                long[] lastEmitRef = new long[] { 0L };
+                long bytesDone = 0L;
+                long totalLargeBytes = Math.max(1L, largePayloadEstimate);
+
+                try (InputStream rawIn = resolver.openInputStream(session.uri);
+                     DataInputStream in = rawIn != null ? new DataInputStream(new BufferedInputStream(rawIn, DEFAULT_CHUNK_SIZE)) : null) {
+                    if (in == null) {
+                        throw new Exception("No se pudo leer los archivos grandes desde la copia seleccionada.");
+                    }
+
+                    byte[] magic = new byte[UNIFIED_MAGIC.length];
+                    in.readFully(magic);
+                    if (!Arrays.equals(magic, UNIFIED_MAGIC)) {
+                        throw new Exception("Formato de copia de seguridad no válido.");
+                    }
+                    long jsonLength = in.readLong();
+                    skipFully(in, jsonLength);
+                    int count = in.readInt();
+
+                    byte[] buf = new byte[DEFAULT_CHUNK_SIZE];
+                    for (int i = 0; i < count; i++) {
+                        int nameLen = in.readInt();
+                        if (nameLen <= 0 || nameLen > 1024) {
+                            throw new Exception("Nombre de archivo grande inválido dentro del respaldo.");
+                        }
+                        byte[] nameBytes = new byte[nameLen];
+                        in.readFully(nameBytes);
+                        String rawName = new String(nameBytes, StandardCharsets.UTF_8);
+                        String safeFileName = sanitizeFileName(rawName);
+                        if (safeFileName == null) {
+                            throw new Exception("Nombre de archivo no seguro dentro del respaldo.");
+                        }
+                        long fileLen = in.readLong();
+                        if (fileLen < 0L) {
+                            throw new Exception("Tamaño de archivo grande inválido.");
+                        }
+
+                        File destFile = new File(storageDir, safeFileName);
+                        File partFile = new File(storageDir, safeFileName + ".restore.part");
+                        pendingParts.add(partFile);
+
+                        long fileCopied = 0L;
+                        try (OutputStream out = new BufferedOutputStream(new FileOutputStream(partFile), DEFAULT_CHUNK_SIZE)) {
+                            while (fileCopied < fileLen) {
+                                int toRead = (int) Math.min(buf.length, fileLen - fileCopied);
+                                int r = in.read(buf, 0, toRead);
+                                if (r == -1) {
+                                    throw new EOFException("El archivo grande dentro de la copia está incompleto.");
+                                }
+                                out.write(buf, 0, r);
+                                fileCopied += r;
+                                bytesDone += r;
+                                emitProgress("unified_import", sessionId, safeFileName, bytesDone, totalLargeBytes, lastEmitRef, false);
+                            }
+                            out.flush();
+                        }
+
+                        if (destFile.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            destFile.delete();
+                        }
+                        if (!partFile.renameTo(destFile)) {
+                            throw new Exception("No se pudo guardar el archivo grande restaurado: " + safeFileName);
+                        }
+                        pendingParts.remove(partFile);
+                        restoredCount++;
+                        restoredNames.put(safeFileName);
+                    }
+                    emitProgress("unified_import", sessionId, session.fileName, totalLargeBytes, totalLargeBytes, lastEmitRef, true);
+                }
+
+                JSObject res = new JSObject();
+                res.put("success", true);
+                res.put("restoredCount", restoredCount);
+                res.put("restoredFiles", restoredNames);
+                call.resolve(res);
+            } catch (Exception e) {
+                for (File p : pendingParts) {
+                    if (p != null && p.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        p.delete();
+                    }
+                }
+                call.reject(e.getMessage() != null ? e.getMessage() : "Error al restaurar los archivos grandes.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void importLegacyBovedafileFromSession(PluginCall call) {
+        final String sessionId = call.getString("sessionId");
+        final String keyBase64 = call.getString("keyBase64");
+        final String backupPassword = call.getString("backupPassword");
+
+        if (sessionId == null || !unifiedRestoreSessions.containsKey(sessionId)) {
+            call.reject("La sesión expiró. Selecciona el archivo .bovedafile nuevamente.");
+            return;
+        }
+        final UnifiedRestoreSession session = unifiedRestoreSessions.get(sessionId);
+        if (session == null) {
+            call.reject("Sesión inválida.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                JSObject res = importBovedafileFromUri(session.uri, session.fileName, session.totalSize, keyBase64, backupPassword);
+                call.resolve(res);
+            } catch (OutOfMemoryError oom) {
+                call.reject("Memoria insuficiente al importar el respaldo cifrado.");
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Error al importar el respaldo .bovedafile.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cleanupUnifiedRestoreSession(PluginCall call) {
+        final String sessionId = call.getString("sessionId");
+        executor.execute(() -> {
+            if (sessionId != null && !sessionId.trim().isEmpty()) {
+                unifiedRestoreSessions.remove(sessionId);
+                File cachedJson = getRestoredJsonCacheFile(sessionId);
+                if (cachedJson.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    cachedJson.delete();
+                }
+            }
+            JSObject res = new JSObject();
+            res.put("cleaned", true);
+            call.resolve(res);
+        });
     }
 }

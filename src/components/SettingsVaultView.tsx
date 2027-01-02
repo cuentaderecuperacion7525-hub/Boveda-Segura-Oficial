@@ -49,6 +49,7 @@ import {
   formatRecoveryKeyDisplay,
   disableRecoveryKey,
   rebindRecoveryKeyToNewMasterKey,
+  setupAutomaticEmailRecoveryEscrow,
 } from '../services/recoveryKeyService';
 import {
   saveInternalBackup,
@@ -64,12 +65,22 @@ import {
 import {
   isNativeLargeFileSupported,
   reencryptAllNativeLargeFiles,
+  exportUnifiedBackupWithNative,
+  pickAndInspectUnifiedBackup,
+  createNativeJsonBlobAdapter,
+  restoreUnifiedLargeFiles,
+  importLegacyBovedafileFromSession,
+  cleanupUnifiedRestoreSession,
+  addLargeFileProgressListener,
+  UnifiedBackupInspectResult,
 } from '../services/largeFileService';
 import {
   exportEncryptedBackupBlob,
   importEncryptedBackupBlobStream,
   BackupHeaderInfo,
+  BackupBlobLike,
   readBackupHeaderFromBlob,
+  getAllNativeLargeFileNames,
   parseWithAutoRepair,
   clearVaultDatabase,
   getAllEncryptedItems,
@@ -462,8 +473,13 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
     statusText: string;
     percent: number;
   } | null>(null);
-  const [pendingBackupBlob, setPendingBackupBlob] = useState<Blob | null>(null);
+  const [pendingBackupBlob, setPendingBackupBlob] = useState<BackupBlobLike | null>(null);
   const [pendingBackupHeader, setPendingBackupHeader] = useState<BackupHeaderInfo | null>(null);
+  const [pendingNativeSession, setPendingNativeSession] = useState<UnifiedBackupInspectResult | null>(null);
+  const [legacyBovedafileSession, setLegacyBovedafileSession] = useState<UnifiedBackupInspectResult | null>(null);
+  const [legacyBovedafilePassword, setLegacyBovedafilePassword] = useState('');
+  const [legacyBovedafileError, setLegacyBovedafileError] = useState<string | null>(null);
+  const [isImportingLegacyBovedafile, setIsImportingLegacyBovedafile] = useState(false);
   const [showBackupPinPrompt, setShowBackupPinPrompt] = useState(false);
   const [backupPinInput, setBackupPinInput] = useState('');
   const [backupPinError, setBackupPinError] = useState<string | null>(null);
@@ -514,12 +530,16 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
         setShowBackupPinPrompt(false);
         setPendingBackupBlob(null);
         setPendingBackupHeader(null);
+        if (pendingNativeSession) {
+          cleanupUnifiedRestoreSession(pendingNativeSession.sessionId);
+          setPendingNativeSession(null);
+        }
         (window as any).__isPickingFile = false;
         (window as any).__isProcessingBackup = false;
         return true;
       }, 75);
     }
-  }, [showBackupPinPrompt]);
+  }, [showBackupPinPrompt, pendingNativeSession]);
 
   useEffect(() => {
     if (showPasteInput) {
@@ -707,42 +727,70 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
     (window as any).__isProcessingBackup = true;
     setIsExporting(true);
     setExportAction('download');
-    setExportProgress({ current: 0, total: 1 });
+    setExportProgress({ current: 0, total: 100 });
     setExportStatusText('Iniciando copia de seguridad...');
     try {
-      setExportStatusText('Cifrando elementos...');
+      setExportStatusText('Cifrando elementos de la bóveda...');
       const backupBlob = await exportEncryptedBackupBlob((current, total) => {
-        setExportProgress({ current, total });
+        const pct = total > 0 ? Math.min(40, Math.round((current / total) * 40)) : 20;
+        setExportProgress({ current: pct, total: 100 });
       });
 
-      setExportStatusText('Guardando archivo en Descargas...');
-      // Limpiar copias internas antiguas en IndexedDB para liberar memoria física del teléfono
+      setExportStatusText('Guardando copia completa en Descargas...');
       clearAllStoredLocalBackups().catch(() => {});
 
       const dateStr = new Date().toISOString().split('T')[0];
       const timeStr = new Date().toTimeString().slice(0, 5).replace(':', '-');
-      const fileName = `Boveda_Respaldo_${dateStr}_${timeStr}.json`;
 
-      // Descargar al almacenamiento del dispositivo por bloques (chunks) seguros de 1MB
-      const dlResult = await downloadBackupToDevice(backupBlob, fileName, (curr, tot) => {
-        const pct = tot > 0 ? Math.min(100, Math.round((curr / tot) * 100)) : 100;
-        setExportProgress({ current: curr, total: tot });
-        setExportStatusText(`Guardando en Descargas (${pct}%)...`);
-      });
+      if (isNativeLargeFileSupported()) {
+        const largeFileNames = await getAllNativeLargeFileNames();
+        const unifiedName = `Boveda_Respaldo_${dateStr}_${timeStr}.boveda`;
+        const nativeRes = await exportUnifiedBackupWithNative(
+          backupBlob,
+          largeFileNames,
+          unifiedName,
+          (pct, phaseText) => {
+            setExportProgress({ current: Math.min(100, Math.max(40, pct)), total: 100 });
+            if (phaseText) setExportStatusText(phaseText);
+          }
+        );
+        if (nativeRes.success) {
+          const now = Date.now();
+          localStorage.setItem('nullvault_last_backup_timestamp', now.toString());
+          localStorage.setItem('vault_last_backup_timestamp', now.toString());
+          localStorage.setItem('nullvault_last_backup_date', new Date().toISOString());
+          setLastBackupTimestamp(now);
+          window.dispatchEvent(new Event('nullvault_backup_updated'));
+          window.dispatchEvent(new Event('vault_backup_updated'));
+          showToast(
+            nativeRes.largeFilesCount > 0
+              ? `Copia completa (.boveda) con ${nativeRes.largeFilesCount} archivo(s) grande(s) guardada en Descargas`
+              : 'Copia completa (.boveda) guardada con éxito en Descargas',
+            'success'
+          );
+        }
+      } else {
+        const fileName = `Boveda_Respaldo_${dateStr}_${timeStr}.json`;
+        const dlResult = await downloadBackupToDevice(backupBlob, fileName, (curr, tot) => {
+          const pct = tot > 0 ? Math.min(100, Math.round((curr / tot) * 100)) : 100;
+          setExportProgress({ current: pct, total: 100 });
+          setExportStatusText(`Guardando en Descargas (${pct}%)...`);
+        });
 
-      if (dlResult.success && dlResult.method !== 'cancelled') {
-        const now = Date.now();
-        localStorage.setItem('nullvault_last_backup_timestamp', now.toString());
-        localStorage.setItem('vault_last_backup_timestamp', now.toString());
-        localStorage.setItem('nullvault_last_backup_date', new Date().toISOString());
-        setLastBackupTimestamp(now);
-        window.dispatchEvent(new Event('nullvault_backup_updated'));
-        window.dispatchEvent(new Event('vault_backup_updated'));
-        showToast('Copia guardada con éxito en la carpeta Descargas de tu teléfono', 'success');
-      } else if (dlResult.method === 'failed_too_large_for_fallback') {
-        showToast('La copia es muy grande para el método alternativo. Libera espacio e inténtalo de nuevo.', 'error');
-      } else if (dlResult.method !== 'cancelled') {
-        showToast('No se pudo guardar la copia en Descargas. Verifica el espacio disponible.', 'error');
+        if (dlResult.success && dlResult.method !== 'cancelled') {
+          const now = Date.now();
+          localStorage.setItem('nullvault_last_backup_timestamp', now.toString());
+          localStorage.setItem('vault_last_backup_timestamp', now.toString());
+          localStorage.setItem('nullvault_last_backup_date', new Date().toISOString());
+          setLastBackupTimestamp(now);
+          window.dispatchEvent(new Event('nullvault_backup_updated'));
+          window.dispatchEvent(new Event('vault_backup_updated'));
+          showToast('Copia guardada con éxito en la carpeta Descargas de tu teléfono', 'success');
+        } else if (dlResult.method === 'failed_too_large_for_fallback') {
+          showToast('La copia es muy grande para el método alternativo. Libera espacio e inténtalo de nuevo.', 'error');
+        } else if (dlResult.method !== 'cancelled') {
+          showToast('No se pudo guardar la copia en Descargas. Verifica el espacio disponible.', 'error');
+        }
       }
     } catch (err: any) {
       console.error('Export error:', err);
@@ -784,16 +832,20 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
     }
   };
 
-  const processBackupBlob = async (file: Blob, fileName?: string) => {
+  const processBackupBlob = async (
+    file: BackupBlobLike,
+    fileName?: string,
+    nativeSession?: UnifiedBackupInspectResult | null
+  ) => {
     (window as any).__isProcessingBackup = true;
     let waitingForBackupPin = false;
     try {
       setSelectedBackupInfo({
-        name: fileName || 'copia_seguridad.json',
-        size: file.size,
+        name: fileName || 'copia_seguridad.boveda',
+        size: nativeSession?.totalSize && nativeSession.totalSize > 0 ? nativeSession.totalSize : file.size,
         status: 'reading',
         statusText: 'Analizando archivo de respaldo...',
-        percent: 0,
+        percent: 2,
       });
 
       const header = await readBackupHeaderFromBlob(file);
@@ -806,15 +858,36 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
 
         if (isValid) {
           setIsImporting(true);
+          let largeRestored = 0;
+
+          if (nativeSession?.format === 'unified_bvbk' && nativeSession.largeFilesCount > 0) {
+            setSelectedBackupInfo((prev) =>
+              prev ? { ...prev, status: 'restoring', statusText: 'Restaurando archivos grandes...', percent: 5 } : null
+            );
+            const lfRes = await restoreUnifiedLargeFiles(nativeSession.sessionId);
+            largeRestored = lfRes.restoredCount || 0;
+          }
+
           setSelectedBackupInfo((prev) =>
-            prev ? { ...prev, status: 'restoring', statusText: 'Restaurando elementos...', percent: 5 } : null
+            prev
+              ? {
+                  ...prev,
+                  status: 'restoring',
+                  statusText: 'Restaurando elementos de la bóveda...',
+                  percent: largeRestored > 0 ? 50 : 5,
+                }
+              : null
           );
           const oldMasterKey = masterKey;
+          const basePct = largeRestored > 0 ? 50 : 5;
+          const spanPct = 99 - basePct;
           const result = await importEncryptedBackupBlobStream(
             file,
             (curr, tot) => {
-              const p = tot > 0 ? Math.round((curr / tot) * 94) + 5 : 50;
-              setSelectedBackupInfo((prev) => (prev ? { ...prev, percent: Math.min(99, p), statusText: `Restaurando elementos (${Math.min(99, p)}%)...` } : null));
+              const p = tot > 0 ? Math.round((curr / tot) * spanPct) + basePct : 75;
+              setSelectedBackupInfo((prev) =>
+                prev ? { ...prev, percent: Math.min(99, p), statusText: `Restaurando elementos (${Math.min(99, p)}%)...` } : null
+              );
             },
             true
           );
@@ -826,8 +899,9 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
               await updateBiometricPinIfEnrolled(activePin);
             }
             if (oldMasterKey) {
-              await rebindRecoveryKeyToNewMasterKey(oldMasterKey, testKey);
+              await rebindRecoveryKeyToNewMasterKey(oldMasterKey, testKey).catch(() => {});
             }
+            await setupAutomaticEmailRecoveryEscrow(testKey).catch(() => {});
           } catch {}
 
           onMasterKeyUpdated(testKey, activePin);
@@ -848,14 +922,22 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
         waitingForBackupPin = true;
         setPendingBackupBlob(file);
         setPendingBackupHeader(header);
+        setPendingNativeSession(nativeSession || null);
         setShowBackupPinPrompt(true);
         setBackupPinInput('');
         setBackupPinError(null);
         return;
       }
 
-      // Legacy direct import
+      // Legacy direct import (no PIN tokens in header)
       setIsImporting(true);
+      if (nativeSession?.format === 'unified_bvbk' && nativeSession.largeFilesCount > 0) {
+        setSelectedBackupInfo((prev) =>
+          prev ? { ...prev, status: 'restoring', statusText: 'Restaurando archivos grandes...', percent: 5 } : null
+        );
+        await restoreUnifiedLargeFiles(nativeSession.sessionId);
+      }
+
       const result = await importEncryptedBackupBlobStream(
         file,
         (curr, tot) => {
@@ -879,10 +961,13 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
       setSelectedBackupInfo((prev) =>
         prev ? { ...prev, status: 'error', statusText: err?.message || 'Archivo dañado', percent: 100 } : null
       );
-      showToast('Error al restaurar respaldo', 'error');
+      showToast(err?.message || 'Error al restaurar respaldo', 'error');
     } finally {
       setIsImporting(false);
       if (!waitingForBackupPin) {
+        if (nativeSession?.sessionId) {
+          cleanupUnifiedRestoreSession(nativeSession.sessionId);
+        }
         setTimeout(() => {
           (window as any).__isPickingFile = false;
           (window as any).__isProcessingBackup = false;
@@ -890,6 +975,175 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
       } else {
         (window as any).__isPickingFile = false;
       }
+    }
+  };
+
+  const handlePickNativeBackup = async () => {
+    if (isImporting) return;
+    let removeListener: (() => void) | null = null;
+    try {
+      setSelectedBackupInfo({
+        name: 'Seleccionando archivo...',
+        size: 0,
+        status: 'reading',
+        statusText: 'Abriendo selector de archivos...',
+        percent: 2,
+      });
+
+      removeListener = await addLargeFileProgressListener((p) => {
+        if (p.op === 'unified_inspect') {
+          setSelectedBackupInfo((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  name: p.name || prev.name,
+                  status: 'analyzing',
+                  statusText: `Leyendo copia de seguridad (${p.percent || 0}%)...`,
+                  percent: Math.max(2, Math.min(45, Math.round((p.percent || 0) * 0.45))),
+                }
+              : null
+          );
+        } else if (p.op === 'unified_import') {
+          setSelectedBackupInfo((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: 'restoring',
+                  statusText: `Restaurando archivos grandes (${p.percent || 0}%)...`,
+                  percent: Math.max(5, Math.min(50, 5 + Math.round((p.percent || 0) * 0.45))),
+                }
+              : null
+          );
+        }
+      });
+
+      const inspected = await pickAndInspectUnifiedBackup();
+      if (!inspected) {
+        setSelectedBackupInfo(null);
+        return;
+      }
+
+      if (inspected.format === 'legacy_bovedafile_v1' || inspected.format === 'legacy_bovedafile_v2') {
+        if (!masterKey) {
+          await cleanupUnifiedRestoreSession(inspected.sessionId);
+          setSelectedBackupInfo(null);
+          showToast('Desbloquea tu bóveda antes de importar un archivo .bovedafile', 'error');
+          return;
+        }
+        if (inspected.format === 'legacy_bovedafile_v2') {
+          setSelectedBackupInfo(null);
+          setLegacyBovedafileSession(inspected);
+          setLegacyBovedafilePassword('');
+          setLegacyBovedafileError(null);
+          return;
+        }
+        setIsImporting(true);
+        const res = await importLegacyBovedafileFromSession(inspected.sessionId, masterKey);
+        await saveEncryptedItem({
+          id: res.id,
+          timestamp: res.timestamp || Date.now(),
+          name: res.name,
+          mimeType: res.mimeType || 'application/octet-stream',
+          size: res.size,
+          encryptedSize: res.encryptedSize,
+          iv: [],
+          data: new ArrayBuffer(0),
+          album: res.album || 'General',
+          isFavorite: false,
+          category: 'other',
+          isNativeLargeFile: true,
+          nativeFileName: res.fileName,
+        });
+        await cleanupUnifiedRestoreSession(inspected.sessionId);
+        await onPhotosUpdated();
+        setSelectedBackupInfo({
+          name: res.name,
+          size: res.size,
+          status: 'success',
+          statusText: `Archivo "${res.name}" restaurado en Otros archivos`,
+          percent: 100,
+        });
+        showToast(`"${res.name}" restaurado en Otros archivos`, 'success');
+        setIsImporting(false);
+        return;
+      }
+
+      const jsonAdapter = createNativeJsonBlobAdapter(inspected.sessionId, inspected.jsonSize);
+      await processBackupBlob(jsonAdapter, inspected.fileName, inspected);
+    } catch (err: any) {
+      setSelectedBackupInfo(null);
+      showToast(err?.message || 'No se pudo leer el archivo seleccionado', 'error');
+      setIsImporting(false);
+    } finally {
+      if (removeListener) removeListener();
+    }
+  };
+
+  const handleConfirmLegacyBovedafile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!legacyBovedafileSession || !masterKey) return;
+    setIsImportingLegacyBovedafile(true);
+    setLegacyBovedafileError(null);
+    let removeListener: (() => void) | null = null;
+    try {
+      setSelectedBackupInfo({
+        name: legacyBovedafileSession.fileName,
+        size: legacyBovedafileSession.totalSize || 0,
+        status: 'restoring',
+        statusText: 'Restaurando archivo grande (.bovedafile)...',
+        percent: 5,
+      });
+      removeListener = await addLargeFileProgressListener((p) => {
+        if (p.op === 'import_backup') {
+          setSelectedBackupInfo((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  statusText: `Descifrando archivo grande (${p.percent || 0}%)...`,
+                  percent: Math.max(5, Math.min(99, p.percent || 0)),
+                }
+              : null
+          );
+        }
+      });
+      const res = await importLegacyBovedafileFromSession(
+        legacyBovedafileSession.sessionId,
+        masterKey,
+        legacyBovedafilePassword
+      );
+      await saveEncryptedItem({
+        id: res.id,
+        timestamp: res.timestamp || Date.now(),
+        name: res.name,
+        mimeType: res.mimeType || 'application/octet-stream',
+        size: res.size,
+        encryptedSize: res.encryptedSize,
+        iv: [],
+        data: new ArrayBuffer(0),
+        album: res.album || 'General',
+        isFavorite: false,
+        category: 'other',
+        isNativeLargeFile: true,
+        nativeFileName: res.fileName,
+      });
+      await cleanupUnifiedRestoreSession(legacyBovedafileSession.sessionId);
+      setLegacyBovedafileSession(null);
+      setLegacyBovedafilePassword('');
+      await onPhotosUpdated();
+      setSelectedBackupInfo({
+        name: res.name,
+        size: res.size,
+        status: 'success',
+        statusText: `¡"${res.name}" restaurado con éxito!`,
+        percent: 100,
+      });
+      showToast(`"${res.name}" restaurado en Otros archivos`, 'success');
+    } catch (err: any) {
+      setSelectedBackupInfo(null);
+      setLegacyBovedafileError(err?.message || 'Contraseña incorrecta o archivo inválido.');
+    } finally {
+      if (removeListener) removeListener();
+      setIsImportingLegacyBovedafile(false);
     }
   };
 
@@ -903,7 +1157,7 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
     }
     (window as any).__isPickingFile = true;
     (window as any).__isProcessingBackup = true;
-    await processBackupBlob(file, file.name);
+    await processBackupBlob(file, file.name, null);
   };
 
   const handleRestoreInternalBackup = async (id: string, fileName: string) => {
@@ -977,6 +1231,7 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
       return;
     setIsVerifyingBackupPin(true);
     setBackupPinError(null);
+    let removeListener: (() => void) | null = null;
 
     try {
       const salt = hexToBuf(pendingBackupHeader.saltHex);
@@ -993,14 +1248,41 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
       setIsImporting(true);
       (window as any).__isProcessingBackup = true;
 
+      if (pendingNativeSession?.format === 'unified_bvbk' && pendingNativeSession.largeFilesCount > 0) {
+        removeListener = await addLargeFileProgressListener((p) => {
+          if (p.op === 'unified_import') {
+            setSelectedBackupInfo((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    status: 'restoring',
+                    statusText: `Restaurando archivos grandes (${p.percent || 0}%)...`,
+                    percent: Math.max(5, Math.min(50, 5 + Math.round((p.percent || 0) * 0.45))),
+                  }
+                : null
+            );
+          }
+        });
+        setSelectedBackupInfo((prev) =>
+          prev ? { ...prev, status: 'restoring', statusText: 'Restaurando archivos grandes...', percent: 5 } : null
+        );
+        await restoreUnifiedLargeFiles(pendingNativeSession.sessionId);
+        if (removeListener) {
+          removeListener();
+          removeListener = null;
+        }
+      }
+
       const oldMasterKey = masterKey;
+      const basePct = pendingNativeSession?.format === 'unified_bvbk' && pendingNativeSession.largeFilesCount > 0 ? 50 : 5;
+      const spanPct = 99 - basePct;
       setSelectedBackupInfo((prev) =>
-        prev ? { ...prev, status: 'restoring', statusText: 'Restaurando elementos...', percent: 5 } : null
+        prev ? { ...prev, status: 'restoring', statusText: 'Restaurando elementos de la bóveda...', percent: basePct } : null
       );
       const result = await importEncryptedBackupBlobStream(
         pendingBackupBlob,
         (curr, tot) => {
-          const p = tot > 0 ? Math.round((curr / tot) * 94) + 5 : 50;
+          const p = tot > 0 ? Math.round((curr / tot) * spanPct) + basePct : 75;
           setSelectedBackupInfo((prev) =>
             prev ? { ...prev, percent: Math.min(99, p), statusText: `Restaurando elementos (${Math.min(99, p)}%)...` } : null
           );
@@ -1014,16 +1296,21 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
       try {
         await updateBiometricPinIfEnrolled(backupPinInput);
         if (oldMasterKey) {
-          await rebindRecoveryKeyToNewMasterKey(oldMasterKey, testKey);
+          await rebindRecoveryKeyToNewMasterKey(oldMasterKey, testKey).catch(() => {});
         }
+        await setupAutomaticEmailRecoveryEscrow(testKey).catch(() => {});
       } catch {}
 
       onMasterKeyUpdated(testKey, backupPinInput);
       await onPhotosUpdated(testKey);
 
       showToast(`Se restauraron ${result.importedCount} elementos a la bóveda`, 'success');
+      if (pendingNativeSession?.sessionId) {
+        await cleanupUnifiedRestoreSession(pendingNativeSession.sessionId);
+      }
       setPendingBackupBlob(null);
       setPendingBackupHeader(null);
+      setPendingNativeSession(null);
       setSelectedBackupInfo((prev) =>
         prev ? { ...prev, status: 'success', statusText: `¡Se restauraron ${result.importedCount} archivos!`, percent: 100 } : null
       );
@@ -1033,8 +1320,14 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
         importedCount: result.importedCount,
       });
     } catch (err: any) {
-      setBackupPinError(err?.message || 'Error al restaurar');
+      const msg = err?.message || 'Error al restaurar';
+      setBackupPinError(msg);
+      setSelectedBackupInfo((prev) =>
+        prev ? { ...prev, status: 'error', statusText: msg, percent: 100 } : null
+      );
+      showToast(msg, 'error');
     } finally {
+      if (removeListener) removeListener();
       setIsVerifyingBackupPin(false);
       setIsImporting(false);
       setTimeout(() => {
@@ -1478,7 +1771,9 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
                 <div>
                   <h5 className="text-xs font-semibold text-slate-200">Exportar Copia Cifrada</h5>
                   <p className="text-[11px] text-slate-400">
-                    Descarga un archivo .json con todas tus fotos, videos y notas protegidas con cifrado AES-GCM.
+                    {isNativeLargeFileSupported()
+                      ? 'Genera un único archivo cifrado (.boveda) con todas tus fotos, videos, notas, carpetas y archivos grandes.'
+                      : 'Descarga un archivo .json con todas tus fotos, videos y notas protegidas con cifrado AES-GCM.'}
                   </p>
                 </div>
               </div>
@@ -1514,7 +1809,9 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
                   <span>
                     {isExporting
                       ? (exportStatusText || 'Guardando en Descargas...')
-                      : 'Descargar Copia de Seguridad (.json)'}
+                      : isNativeLargeFileSupported()
+                        ? 'Crear Copia de Seguridad (.boveda)'
+                        : 'Descargar Copia de Seguridad (.json)'}
                   </span>
                 </button>
               </div>
@@ -1528,7 +1825,7 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
                 <div>
                   <h5 className="text-xs font-semibold text-slate-200">Restaurar Copia</h5>
                   <p className="text-[11px] text-slate-400">
-                    Importa un archivo .json generado previamente para restaurar archivos a tu bóveda.
+                    Importa tu archivo .boveda (o respaldos anteriores .json / .bovedafile) aunque hayas formateado tu teléfono.
                   </p>
                 </div>
               </div>
@@ -1595,28 +1892,40 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
                 </div>
               )}
 
-              <label
-                onClick={() => {
-                  (window as any).__isPickingFile = true;
-                  (window as any).__filePickingStartTime = Date.now();
-                }}
-                className="w-full py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/20 active:scale-98"
-              >
-                <Upload className={`w-4 h-4 text-white shrink-0 transition-transform ${isImporting ? 'anim-arrow-up-fast' : 'anim-arrow-up'}`} />
-                <span>{isImporting ? 'Restaurando archivo...' : 'Seleccionar Archivo de Respaldo (.json)'}</span>
-                <input
-                  type="file"
-                  accept=".json,application/json,text/plain,application/octet-stream,*/*"
-                  className="hidden"
+              {isNativeLargeFileSupported() ? (
+                <button
+                  type="button"
+                  onClick={handlePickNativeBackup}
                   disabled={isImporting}
-                  onClick={(e) => {
+                  className="w-full py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/20 active:scale-98 disabled:opacity-50"
+                >
+                  <Upload className={`w-4 h-4 text-white shrink-0 transition-transform ${isImporting ? 'anim-arrow-up-fast' : 'anim-arrow-up'}`} />
+                  <span>{isImporting ? 'Restaurando copia...' : 'Seleccionar Archivo de Respaldo'}</span>
+                </button>
+              ) : (
+                <label
+                  onClick={() => {
                     (window as any).__isPickingFile = true;
                     (window as any).__filePickingStartTime = Date.now();
-                    (e.target as HTMLInputElement).value = '';
                   }}
-                  onChange={handleFileRestore}
-                />
-              </label>
+                  className="w-full py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/20 active:scale-98"
+                >
+                  <Upload className={`w-4 h-4 text-white shrink-0 transition-transform ${isImporting ? 'anim-arrow-up-fast' : 'anim-arrow-up'}`} />
+                  <span>{isImporting ? 'Restaurando archivo...' : 'Seleccionar Archivo de Respaldo (.json)'}</span>
+                  <input
+                    type="file"
+                    accept=".json,application/json,text/plain,application/octet-stream,*/*"
+                    className="hidden"
+                    disabled={isImporting}
+                    onClick={(e) => {
+                      (window as any).__isPickingFile = true;
+                      (window as any).__filePickingStartTime = Date.now();
+                      (e.target as HTMLInputElement).value = '';
+                    }}
+                    onChange={handleFileRestore}
+                  />
+                </label>
+              )}
             </div>
           </div>
         )}
@@ -2208,6 +2517,10 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
                     setShowBackupPinPrompt(false);
                     setPendingBackupBlob(null);
                     setPendingBackupHeader(null);
+                    if (pendingNativeSession) {
+                      cleanupUnifiedRestoreSession(pendingNativeSession.sessionId);
+                      setPendingNativeSession(null);
+                    }
                     (window as any).__isPickingFile = false;
                     (window as any).__isProcessingBackup = false;
                   }}
@@ -2222,6 +2535,67 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
                   className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
                 >
                   <span>{isVerifyingBackupPin ? 'Verificando...' : 'Restaurar'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de contraseña para respaldos antiguos .bovedafile v2 */}
+      {legacyBovedafileSession && (
+        <div className="fixed inset-0 z-[65] bg-black/90 backdrop-blur-lg flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-[#0e1626] border border-slate-800 rounded-3xl shadow-2xl overflow-hidden p-6 space-y-4 animate-in zoom-in-95 duration-200">
+            <div className="flex flex-col items-center text-center space-y-2">
+              <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 text-indigo-400 flex items-center justify-center">
+                <Shield className="w-6 h-6" />
+              </div>
+              <h4 className="text-sm font-bold text-white">Restaurar archivo .bovedafile</h4>
+              <p className="text-[11px] text-slate-400 max-w-xs">
+                Ingresa la contraseña o PIN que le asignaste a este respaldo antiguo ({legacyBovedafileSession.fileName}) para restaurarlo en Otros archivos.
+              </p>
+            </div>
+
+            <form onSubmit={handleConfirmLegacyBovedafile} className="space-y-4">
+              <input
+                type="password"
+                value={legacyBovedafilePassword}
+                onChange={(e) => {
+                  setLegacyBovedafilePassword(e.target.value);
+                  if (legacyBovedafileError) setLegacyBovedafileError(null);
+                }}
+                placeholder="Contraseña o PIN del archivo"
+                className="w-full bg-[#162238] border border-slate-800 focus:border-indigo-500 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                disabled={isImportingLegacyBovedafile}
+                autoFocus
+              />
+
+              {legacyBovedafileError && (
+                <p className="text-[11px] text-rose-400 font-medium text-center bg-rose-500/10 py-2 px-3 rounded-xl border border-rose-500/20">
+                  {legacyBovedafileError}
+                </p>
+              )}
+
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    cleanupUnifiedRestoreSession(legacyBovedafileSession.sessionId);
+                    setLegacyBovedafileSession(null);
+                    setLegacyBovedafilePassword('');
+                    setLegacyBovedafileError(null);
+                  }}
+                  className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors"
+                  disabled={isImportingLegacyBovedafile}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isImportingLegacyBovedafile}
+                  className="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors"
+                >
+                  {isImportingLegacyBovedafile ? 'Restaurando...' : 'Restaurar'}
                 </button>
               </div>
             </form>

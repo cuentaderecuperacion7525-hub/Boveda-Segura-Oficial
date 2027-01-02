@@ -3,24 +3,24 @@
   "releaseDate": "1 de enero de 2027",
   "novedades": [
     {
-      "titulo": "Adaptación completa a tema claro y oscuro",
-      "descripcion": "Se adaptaron las pantallas de bienvenida, reproductor de audio, barra del visor, menú Más y ventanas de eliminación para seguir automáticamente el tema claro u oscuro configurado en la aplicación."
+      "titulo": "Copia de seguridad completa en un solo archivo (.boveda)",
+      "descripcion": "Al crear tu copia de seguridad desde Ajustes se guarda en Descargas un único archivo cifrado (.boveda) con tus fotos, videos, notas, carpetas y archivos grandes incluidos."
     },
     {
-      "titulo": "Tamaño automático en MB y GB",
-      "descripcion": "El almacenamiento en bóveda, el perfil y los avisos de archivos ahora muestran automáticamente MB o GB según el tamaño real."
+      "titulo": "Restauración segura tras formatear el teléfono",
+      "descripcion": "El botón Restaurar Copia en Ajustes lee archivos .boveda, .json y respaldos .bovedafile anteriores por streaming nativo sin saturar memoria."
     }
   ],
   "cambios": [
     {
-      "titulo": "Adaptación completa a tema claro y oscuro",
-      "texto": "Se adaptaron las pantallas de bienvenida, reproductor de audio, barra del visor, menú Más y ventanas de eliminación para seguir automáticamente el tema claro u oscuro configurado en la aplicación.",
-      "descripcion": "Se adaptaron las pantallas de bienvenida, reproductor de audio, barra del visor, menú Más y ventanas de eliminación para seguir automáticamente el tema claro u oscuro configurado en la aplicación."
+      "titulo": "Copia de seguridad completa en un solo archivo (.boveda)",
+      "texto": "Al crear tu copia de seguridad desde Ajustes se guarda en Descargas un único archivo cifrado (.boveda) con tus fotos, videos, notas, carpetas y archivos grandes incluidos.",
+      "descripcion": "Al crear tu copia de seguridad desde Ajustes se guarda en Descargas un único archivo cifrado (.boveda) con tus fotos, videos, notas, carpetas y archivos grandes incluidos."
     },
     {
-      "titulo": "Tamaño automático en MB y GB",
-      "texto": "El almacenamiento en bóveda, el perfil y los avisos de archivos ahora muestran automáticamente MB o GB según el tamaño real.",
-      "descripcion": "El almacenamiento en bóveda, el perfil y los avisos de archivos ahora muestran automáticamente MB o GB según el tamaño real."
+      "titulo": "Restauración segura tras formatear el teléfono",
+      "texto": "El botón Restaurar Copia en Ajustes lee archivos .boveda, .json y respaldos .bovedafile anteriores por streaming nativo sin saturar memoria.",
+      "descripcion": "El botón Restaurar Copia en Ajustes lee archivos .boveda, .json y respaldos .bovedafile anteriores por streaming nativo sin saturar memoria."
     }
   ]
 }

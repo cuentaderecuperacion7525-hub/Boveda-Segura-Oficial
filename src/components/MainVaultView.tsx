@@ -86,8 +86,6 @@ import {
   isNativeLargeFileSupported,
   addLargeFileProgressListener,
   pickAndEncryptLargeFile,
-  exportLargeFileEncryptedBackup,
-  importLargeFileEncryptedBackup,
   decryptAndExportLargeFile,
   requestNativeDeleteOriginalLargeFile,
   deleteOriginalLargeFile,
@@ -483,14 +481,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
   const [activeViewerItem, setActiveViewerItem] = useState<DecryptedVaultItem | null>(null);
   const [activeLargeFileItem, setActiveLargeFileItem] = useState<DecryptedVaultItem | null>(null);
   const [largeFileProgress, setLargeFileProgress] = useState<LargeFileProgress | null>(null);
-  const [backupPasswordModal, setBackupPasswordModal] = useState<{
-    mode: 'export' | 'import';
-    item?: DecryptedVaultItem;
-  } | null>(null);
-  const [backupPassword, setBackupPassword] = useState<string>('');
-  const [backupPasswordConfirm, setBackupPasswordConfirm] = useState<string>('');
-  const [showBackupPassword, setShowBackupPassword] = useState<boolean>(false);
-  const [backupPasswordError, setBackupPasswordError] = useState<string>('');
   const [pendingDeleteOriginal, setPendingDeleteOriginal] = useState<{
     id: string;
     name: string;
@@ -864,19 +854,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       }, 95);
     }
   }, [activeViewerItem]);
-
-  useEffect(() => {
-    if (backupPasswordModal) {
-      return registerBackHandler('main_backup_pwd_modal', () => {
-        setBackupPasswordModal(null);
-        setBackupPassword('');
-        setBackupPasswordConfirm('');
-        setBackupPasswordError('');
-        setShowBackupPassword(false);
-        return true;
-      }, 98);
-    }
-  }, [backupPasswordModal]);
 
   useEffect(() => {
     if (pendingDeleteOriginal) {
@@ -1398,131 +1375,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
     }
   };
 
-  const closeBackupPasswordModal = () => {
-    setBackupPasswordModal(null);
-    setBackupPassword('');
-    setBackupPasswordConfirm('');
-    setBackupPasswordError('');
-    setShowBackupPassword(false);
-  };
-
-  const handleImportLargeBackup = () => {
-    if (!isNativeLargeFileSupported()) {
-      showToast('La importación de respaldos .bovedafile está disponible en la app Android.', 'alert');
-      return;
-    }
-    setBackupPassword('');
-    setBackupPasswordConfirm('');
-    setBackupPasswordError('');
-    setShowBackupPassword(false);
-    setBackupPasswordModal({ mode: 'import' });
-  };
-
-  const executeImportLargeBackup = async (password: string) => {
-    closeBackupPasswordModal();
-    let removeListener: (() => void) | null = null;
-    try {
-      removeListener = await addLargeFileProgressListener((p) => {
-        setLargeFileProgress(p);
-      });
-      const result = await importLargeFileEncryptedBackup(masterKeyRef.current || masterKey, password);
-      if (!result) return;
-
-      const metaRecord: EncryptedVaultItem = {
-        id: result.id,
-        timestamp: result.timestamp || Date.now(),
-        name: result.name,
-        mimeType: result.mimeType || 'application/octet-stream',
-        size: result.size,
-        encryptedSize: result.encryptedSize,
-        iv: [],
-        data: new ArrayBuffer(0),
-        album: result.album || 'General',
-        isFavorite: false,
-        category: 'other',
-        isNativeLargeFile: true,
-        nativeFileName: result.fileName,
-      };
-      await saveEncryptedItems([metaRecord]);
-      await loadVaultItems();
-      showToast(`Respaldo "${result.name}" restaurado en Otros archivos`, 'success');
-      if (activeCategory === null) {
-        openCategory('other');
-      }
-    } catch (err: any) {
-      const msg = err?.message || 'No se pudo importar el respaldo .bovedafile';
-      console.error('Error importando respaldo .bovedafile:', err);
-      if (msg.includes('Contraseña incorrecta') || msg.includes('requiere la contraseña')) {
-        setBackupPasswordError(msg);
-        setBackupPassword('');
-        setBackupPasswordModal({ mode: 'import' });
-      }
-      showToast(msg, 'error');
-    } finally {
-      setLargeFileProgress(null);
-      if (removeListener) removeListener();
-    }
-  };
-
-  const handleExportLargeBackup = (item: DecryptedVaultItem) => {
-    if (!item.record.nativeFileName) return;
-    setBackupPassword('');
-    setBackupPasswordConfirm('');
-    setBackupPasswordError('');
-    setShowBackupPassword(false);
-    setBackupPasswordModal({ mode: 'export', item });
-  };
-
-  const executeExportLargeBackup = async (item: DecryptedVaultItem, password: string) => {
-    if (!item.record.nativeFileName) return;
-    closeBackupPasswordModal();
-    let removeListener: (() => void) | null = null;
-    try {
-      removeListener = await addLargeFileProgressListener((p) => {
-        setLargeFileProgress(p);
-      });
-      const res = await exportLargeFileEncryptedBackup(
-        item.record.nativeFileName,
-        item.record.name,
-        masterKeyRef.current || masterKey,
-        password
-      );
-      if (res && res.success) {
-        showToast(
-          `Respaldo portátil guardado como "${res.exportedName}". Guarda la contraseña que elegiste para restaurarlo.`,
-          'success'
-        );
-      }
-    } catch (err: any) {
-      console.error('Error exportando respaldo .bovedafile:', err);
-      showToast(err?.message || 'No se pudo exportar el respaldo cifrado', 'error');
-    } finally {
-      setLargeFileProgress(null);
-      if (removeListener) removeListener();
-    }
-  };
-
-  const handleSubmitBackupPasswordModal = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!backupPasswordModal) return;
-
-    if (backupPasswordModal.mode === 'export') {
-      if (backupPassword.length < 4) {
-        setBackupPasswordError('La contraseña o PIN debe tener al menos 4 caracteres.');
-        return;
-      }
-      if (backupPassword !== backupPasswordConfirm) {
-        setBackupPasswordError('Las contraseñas no coinciden.');
-        return;
-      }
-      if (backupPasswordModal.item) {
-        void executeExportLargeBackup(backupPasswordModal.item, backupPassword);
-      }
-    } else {
-      void executeImportLargeBackup(backupPassword);
-    }
-  };
-
   const handleDecryptExportLarge = async (item: DecryptedVaultItem) => {
     if (!item.record.nativeFileName) return;
     let removeListener: (() => void) | null = null;
@@ -1962,7 +1814,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
 
         if (item.record.isNativeLargeFile) {
           showToast(
-            `"${item.record.name}" está cifrado por partes. Ábrelo para exportarlo o respaldarlo como .bovedafile.`,
+            `"${item.record.name}" está cifrado por partes. Ábrelo para descargarlo.`,
             'alert'
           );
           continue;
@@ -3930,16 +3782,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                         <Plus className="w-4 h-4 stroke-[2.5]" />
                         <span>Añadir a esta carpeta</span>
                       </button>
-                      {activeCategory === 'other' && isNativeLargeFileSupported() && (
-                        <button
-                          type="button"
-                          onClick={handleImportLargeBackup}
-                          className="px-4 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-semibold rounded-xl border border-zinc-700 transition-all flex items-center gap-2 active:scale-95 cursor-pointer"
-                        >
-                          <Upload className="w-4 h-4 text-zinc-300" />
-                          <span>Restaurar .bovedafile</span>
-                        </button>
-                      )}
                       {!isListCategoryView && (
                         <button
                           type="button"
@@ -4847,30 +4689,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                       <Archive className="w-5 h-5 stroke-[2.2]" color="#ffffff" />
                     </div>
                   </button>
-
-                  {isNativeLargeFileSupported() && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsWhatsAppFabOpen(false);
-                        handleImportLargeBackup();
-                      }}
-                      className="flex items-center gap-3 group cursor-pointer active:scale-95 transition-transform"
-                    >
-                      <span
-                        className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shadow-lg whitespace-nowrap backdrop-blur-md border ${
-                          currentTheme === 'light'
-                            ? 'bg-white text-slate-900 border-slate-300 shadow-slate-300/60'
-                            : 'bg-[#090d16]/95 text-white border-cyan-500/30'
-                        }`}
-                      >
-                        Restaurar respaldo .bovedafile
-                      </span>
-                      <div className="w-12 h-12 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg shadow-emerald-500/30 border border-emerald-400/40 transition-all">
-                        <Upload className="w-5 h-5 stroke-[2.2]" color="#ffffff" />
-                      </div>
-                    </button>
-                  )}
                 </>
               )}
 
@@ -5167,201 +4985,60 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
               </div>
             </div>
 
-            <p className="text-[11px] leading-relaxed text-slate-400 bg-indigo-500/10 border border-indigo-400/20 rounded-2xl p-3">
-              El <span className="text-indigo-300 font-semibold">respaldo cifrado (.bovedafile)</span>{' '}
-              es 100% independiente: se protege con la contraseña/PIN que elijas al exportarlo. Puedes guardarlo en USB, SD, PC o en la nube y restaurarlo aunque formatees tu teléfono sin necesitar el respaldo general.
-            </p>
-
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => handleDecryptExportLarge(activeLargeFileItem)}
-                className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span>Descargar archivo original</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleExportLargeBackup(activeLargeFileItem)}
-                className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
-              >
-                <Shield className="w-4 h-4" />
-                <span>Respaldar cifrado (.bovedafile)</span>
-              </button>
-
-              <div className="grid grid-cols-3 gap-2 pt-1">
+              <div className="space-y-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    const targetId = activeLargeFileItem.id;
-                    setActiveLargeFileItem(null);
-                    setSelectedIds(new Set([targetId]));
-                    setIsMoveModalOpen(true);
-                  }}
-                  className="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-[11px] font-medium flex flex-col items-center gap-1 cursor-pointer"
+                  onClick={() => handleDecryptExportLarge(activeLargeFileItem)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
                 >
-                  <FolderInput className="w-4 h-4 text-slate-300" />
-                  <span>Mover</span>
+                  <Download className="w-4 h-4" />
+                  <span>Descargar archivo original</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleToggleFavorite(
-                      activeLargeFileItem.id,
-                      !activeLargeFileItem.record.isFavorite
-                    )
-                  }
-                  className="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-[11px] font-medium flex flex-col items-center gap-1 cursor-pointer"
-                >
-                  <Heart
-                    className={`w-4 h-4 ${
-                      activeLargeFileItem.record.isFavorite
-                        ? 'fill-rose-500 text-rose-500'
-                        : 'text-slate-300'
-                    }`}
-                  />
-                  <span>{activeLargeFileItem.record.isFavorite ? 'Quitar fav.' : 'Favorito'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPendingLargeFileDeleteId(activeLargeFileItem.id)}
-                  className="py-2 px-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-[11px] font-medium flex flex-col items-center gap-1 cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  <span>Papelera</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
-      {/* Backup Password Modal (Export / Import standalone .bovedafile) */}
-      {backupPasswordModal && (
-        <div
-          className="fixed inset-0 z-[65] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={closeBackupPasswordModal}
-        >
-          <form
-            onSubmit={handleSubmitBackupPasswordModal}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm bg-[#0a121d] border border-indigo-500/40 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 flex items-center justify-center shrink-0">
-                  {backupPasswordModal.mode === 'export' ? (
-                    <Shield className="w-5 h-5" />
-                  ) : (
-                    <Upload className="w-5 h-5" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-white leading-snug">
-                    {backupPasswordModal.mode === 'export'
-                      ? 'Proteger respaldo .bovedafile'
-                      : 'Restaurar respaldo .bovedafile'}
-                  </h3>
-                  <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                    {backupPasswordModal.mode === 'export'
-                      ? backupPasswordModal.item?.record.name
-                      : 'Selecciona el archivo tras ingresar tu clave'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={closeBackupPasswordModal}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                aria-label="Cerrar"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-[11px] leading-relaxed text-slate-300 bg-slate-900/80 border border-slate-800 rounded-2xl p-3">
-              {backupPasswordModal.mode === 'export'
-                ? 'Asigna una contraseña o PIN (mínimo 4 caracteres) para este respaldo. Con ella podrás recuperarlo después de restaurar tu teléfono a fábrica sin depender del respaldo general. ¡No la olvides!'
-                : 'Ingresa la contraseña o PIN que le asignaste al crear el respaldo .bovedafile. Si es un respaldo antiguo (v1.0.36) de esta misma bóveda, déjalo vacío.'}
-            </p>
-
-            <div className="space-y-3">
-              <div>
-                <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                  {backupPasswordModal.mode === 'export'
-                    ? 'Contraseña o PIN del respaldo'
-                    : 'Contraseña o PIN del respaldo (opcional para v1.0.36)'}
-                </label>
-                <div className="relative">
-                  <input
-                    type={showBackupPassword ? 'text' : 'password'}
-                    value={backupPassword}
-                    onChange={(e) => {
-                      setBackupPassword(e.target.value);
-                      if (backupPasswordError) setBackupPasswordError('');
-                    }}
-                    placeholder="Ej. MiClave2027 o tu PIN"
-                    autoFocus
-                    autoComplete="off"
-                    className="w-full bg-slate-900 border border-slate-700 focus:border-indigo-400 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition-colors"
-                  />
+                <div className="grid grid-cols-3 gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => setShowBackupPassword((prev) => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1 cursor-pointer"
-                    aria-label="Mostrar u ocultar contraseña"
+                    onClick={() => {
+                      const targetId = activeLargeFileItem.id;
+                      setActiveLargeFileItem(null);
+                      setSelectedIds(new Set([targetId]));
+                      setIsMoveModalOpen(true);
+                    }}
+                    className="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-[11px] font-medium flex flex-col items-center gap-1 cursor-pointer"
                   >
-                    {showBackupPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    <FolderInput className="w-4 h-4 text-slate-300" />
+                    <span>Mover</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleToggleFavorite(
+                        activeLargeFileItem.id,
+                        !activeLargeFileItem.record.isFavorite
+                      )
+                    }
+                    className="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-[11px] font-medium flex flex-col items-center gap-1 cursor-pointer"
+                  >
+                    <Heart
+                      className={`w-4 h-4 ${
+                        activeLargeFileItem.record.isFavorite
+                          ? 'fill-rose-500 text-rose-500'
+                          : 'text-slate-300'
+                      }`}
+                    />
+                    <span>{activeLargeFileItem.record.isFavorite ? 'Quitar fav.' : 'Favorito'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingLargeFileDeleteId(activeLargeFileItem.id)}
+                    className="py-2 px-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-[11px] font-medium flex flex-col items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Papelera</span>
                   </button>
                 </div>
               </div>
-
-              {backupPasswordModal.mode === 'export' && (
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                    Confirmar contraseña o PIN
-                  </label>
-                  <input
-                    type={showBackupPassword ? 'text' : 'password'}
-                    value={backupPasswordConfirm}
-                    onChange={(e) => {
-                      setBackupPasswordConfirm(e.target.value);
-                      if (backupPasswordError) setBackupPasswordError('');
-                    }}
-                    placeholder="Repite la contraseña o PIN"
-                    autoComplete="off"
-                    className="w-full bg-slate-900 border border-slate-700 focus:border-indigo-400 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition-colors"
-                  />
-                </div>
-              )}
-
-              {backupPasswordError && (
-                <p className="text-[11px] text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2">
-                  {backupPasswordError}
-                </p>
-              )}
-            </div>
-
-            <div className="flex gap-2 pt-1">
-              <button
-                type="button"
-                onClick={closeBackupPasswordModal}
-                className="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="flex-1 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer active:scale-[0.98] transition-all"
-              >
-                {backupPasswordModal.mode === 'export'
-                  ? 'Elegir dónde guardar'
-                  : 'Elegir .bovedafile'}
-              </button>
-            </div>
-          </form>
+          </div>
         </div>
       )}
 

@@ -1065,11 +1065,44 @@ export interface BackupHeaderInfo {
   hasItems: boolean;
 }
 
+export type BackupBlobLike =
+  | Blob
+  | {
+      size: number;
+      slice: (start?: number, end?: number) => {
+        arrayBuffer: () => Promise<ArrayBuffer>;
+        text: () => Promise<string>;
+      };
+    };
+
+export async function getAllNativeLargeFileNames(): Promise<string[]> {
+  try {
+    const db = await openVaultDatabase();
+    return await new Promise<string[]>((resolve) => {
+      const tx = db.transaction([STORE_NAME], 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const names: string[] = [];
+        for (const item of req.result || []) {
+          if (item?.isNativeLargeFile && typeof item.nativeFileName === 'string' && item.nativeFileName) {
+            names.push(item.nativeFileName);
+          }
+        }
+        resolve(names);
+      };
+      req.onerror = () => resolve([]);
+    });
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Rapidly reads only the first ~512KB of the backup file to inspect header and cryptographic tokens,
  * without loading the rest of a multi-hundred-megabyte file into memory.
  */
-export async function readBackupHeaderFromBlob(blob: Blob): Promise<BackupHeaderInfo> {
+export async function readBackupHeaderFromBlob(blob: BackupBlobLike): Promise<BackupHeaderInfo> {
   const headerSlice = blob.slice(0, Math.min(blob.size, 512 * 1024));
   const headerText = await headerSlice.text();
 
@@ -1129,7 +1162,7 @@ async function saveItemsBatch(db: IDBDatabase, records: EncryptedVaultItem[]): P
  * each to IndexedDB, and releases memory immediately, avoiding V8 string length limits and mobile crashes.
  */
 export async function importEncryptedBackupBlobStream(
-  blob: Blob,
+  blob: BackupBlobLike,
   onProgress?: (loadedBytes: number, totalBytes: number, itemCount: number) => void,
   overwriteCryptographicTokens: boolean = true
 ): Promise<{ importedCount: number; saltHex?: string; testIvHex?: string; testCipherHex?: string }> {
@@ -1403,7 +1436,7 @@ export async function importEncryptedBackupBlobStream(
   // Fallback for smaller files or unconventional JSON layout if stream found 0 items
   if (count === 0 && blob.size < 30 * 1024 * 1024) {
     try {
-      const fullText = await blob.text();
+      const fullText = await blob.slice(0, blob.size).text();
       const parsed = parseWithAutoRepair(fullText);
       const itemsList =
         (Array.isArray(parsed) && parsed) ||
