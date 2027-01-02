@@ -11,9 +11,9 @@ export interface VersionInfo {
   mandatory?: boolean;
 }
 
-export const APP_VERSION = '1.0.49';
+export const APP_VERSION = '1.0.50';
 export const CURRENT_APP_VERSION = APP_VERSION;
-export const CURRENT_BUILD_NUMBER = 2049;
+export const CURRENT_BUILD_NUMBER = 2050;
 export const CURRENT_RELEASE_DATE = '1 de enero de 2027';
 
 export const CURRENT_CHANGELOG: string[] = [
