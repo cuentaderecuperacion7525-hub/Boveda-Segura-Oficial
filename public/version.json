@@ -1,8 +1,8 @@
 {
-  "version": "1.0.51",
-  "version_name": "1.0.51",
-  "buildNumber": 2051,
-  "version_code": 2051,
+  "version": "1.0.52",
+  "version_name": "1.0.52",
+  "buildNumber": 2052,
+  "version_code": 2052,
   "download_url": "https://github.com/cuentaderecuperacion7525-hub/Boveda-Segura-Oficial/releases/latest/download/Boveda-Calculadora.apk",
   "fecha": "2027-01-01",
   "novedades": [
@@ -17,8 +17,8 @@
   ],
   "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "Copia de seguridad unificada (.boveda) con un solo botón que incluye archivos grandes y elementos normales.",
-    "Corrección de compilación en el plugin nativo de almacenamiento y restauración compatible con .boveda, .json y .bovedafile."
+    "Copia de seguridad completa en un solo archivo (.boveda): Al crear tu copia de seguridad desde Ajustes se guarda en Descargas un único archivo cifrado (.boveda) con tus fotos, videos, notas, carpetas y archivos grandes incluidos.",
+    "Restauración segura y corrección de compilación nativa: El botón Restaurar Copia en Ajustes lee archivos .boveda, .json y .bovedafile anteriores por streaming nativo, con corrección del plugin nativo Android."
   ],
   "mandatory": false
 }
