@@ -1,5 +1,6 @@
 import React from 'react';
-import { Share2, CopyPlus, Trash2, MoreVertical } from 'lucide-react';
+import { MaterialSymbolRounded } from './MaterialSymbolRounded';
+import { M3RippleButton } from './M3RippleButton';
 
 export interface BarraAccionesProps {
   onCompartir: () => void;
@@ -15,64 +16,68 @@ export const BarraAccionesInferior: React.FC<BarraAccionesProps> = ({
   onCopiar,
   onEliminar,
   onMas,
-  menuMasAbierto = false,
   esInmersivo = false,
 }) => {
   return (
     <footer
       onClick={(e) => e.stopPropagation()}
-      className={`fixed bottom-0 left-0 right-0 z-50 w-full bg-[#0a121d]/95 backdrop-blur-xl px-2 pt-2.5 pb-3 pb-safe flex items-center justify-around border-t border-slate-800/80 shadow-[0_-8px_32px_rgba(0,0,0,0.6)] transition-all duration-300 select-none ${
+      style={{
+        backgroundColor: '#1D1B20',
+        paddingBottom: 'var(--safe-bottom, env(safe-area-inset-bottom, 0px))',
+      }}
+      className={`m3-viewer-bottom-bar fixed bottom-0 left-0 right-0 z-50 w-full bg-[#1D1B20] border-0 shadow-none transition-all duration-300 select-none font-[Roboto,system-ui,-apple-system,sans-serif] ${
         esInmersivo ? 'translate-y-full opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'
       }`}
     >
-      {/* 1. Compartir */}
-      <button
-        type="button"
-        onClick={onCompartir}
-        className="flex flex-col items-center justify-center gap-1 py-1 px-3 text-slate-200 hover:text-[#00e5ff] active:scale-95 transition-all focus:outline-none cursor-pointer"
-        aria-label="Compartir"
-      >
-        <Share2 size={22} strokeWidth={1.7} />
-        <span className="text-[11px] font-medium tracking-tight">Compartir</span>
-      </button>
+      <div className="grid grid-cols-4 h-[80px] w-full">
+        {/* 1. Compartir */}
+        <M3RippleButton
+          onClick={onCompartir}
+          className="m3-viewer-bottom-btn h-full w-full flex flex-col items-center justify-center gap-1 bg-transparent text-[#E6E0E9] cursor-pointer"
+          aria-label="Compartir"
+        >
+          <MaterialSymbolRounded name="share" size={24} className="text-[#E6E0E9]" />
+          <span className="text-[12px] font-medium leading-[16px] tracking-[0.04em] text-[#E6E0E9]">
+            Compartir
+          </span>
+        </M3RippleButton>
 
-      {/* 2. Copiar */}
-      <button
-        type="button"
-        onClick={onCopiar}
-        className="flex flex-col items-center justify-center gap-1 py-1 px-3 text-slate-200 hover:text-[#00e5ff] active:scale-95 transition-all focus:outline-none cursor-pointer"
-        aria-label="Copiar"
-      >
-        <CopyPlus size={22} strokeWidth={1.7} />
-        <span className="text-[11px] font-medium tracking-tight">Copiar</span>
-      </button>
+        {/* 2. Copiar */}
+        <M3RippleButton
+          onClick={onCopiar}
+          className="m3-viewer-bottom-btn h-full w-full flex flex-col items-center justify-center gap-1 bg-transparent text-[#E6E0E9] cursor-pointer"
+          aria-label="Copiar"
+        >
+          <MaterialSymbolRounded name="content_copy" size={24} className="text-[#E6E0E9]" />
+          <span className="text-[12px] font-medium leading-[16px] tracking-[0.04em] text-[#E6E0E9]">
+            Copiar
+          </span>
+        </M3RippleButton>
 
-      {/* 3. Eliminar */}
-      <button
-        type="button"
-        onClick={onEliminar}
-        className="vault-delete-btn flex flex-col items-center justify-center gap-1 py-1 px-3 text-slate-200 hover:text-rose-400 active:scale-95 transition-all focus:outline-none cursor-pointer"
-        aria-label="Eliminar"
-      >
-        <Trash2 size={22} strokeWidth={1.7} />
-        <span className="text-[11px] font-medium tracking-tight">Eliminar</span>
-      </button>
+        {/* 3. Eliminar */}
+        <M3RippleButton
+          onClick={onEliminar}
+          className="m3-viewer-bottom-btn h-full w-full flex flex-col items-center justify-center gap-1 bg-transparent text-[#E6E0E9] cursor-pointer"
+          aria-label="Eliminar"
+        >
+          <MaterialSymbolRounded name="delete" size={24} className="text-[#E6E0E9]" />
+          <span className="text-[12px] font-medium leading-[16px] tracking-[0.04em] text-[#E6E0E9]">
+            Eliminar
+          </span>
+        </M3RippleButton>
 
-      {/* 4. Más (3 puntitos verticales) */}
-      <button
-        type="button"
-        onClick={onMas}
-        className={`flex flex-col items-center justify-center gap-1 py-1 px-3 active:scale-95 transition-all focus:outline-none cursor-pointer ${
-          menuMasAbierto
-            ? 'vault-more-btn-active text-[#00e5ff]'
-            : 'text-slate-200 hover:text-[#00e5ff]'
-        }`}
-        aria-label="Más opciones"
-      >
-        <MoreVertical size={22} strokeWidth={1.7} />
-        <span className="text-[11px] font-medium tracking-tight">Más</span>
-      </button>
+        {/* 4. Más */}
+        <M3RippleButton
+          onClick={onMas}
+          className="m3-viewer-bottom-btn h-full w-full flex flex-col items-center justify-center gap-1 bg-transparent text-[#E6E0E9] cursor-pointer"
+          aria-label="Más"
+        >
+          <MaterialSymbolRounded name="more_vert" size={24} className="text-[#E6E0E9]" />
+          <span className="text-[12px] font-medium leading-[16px] tracking-[0.04em] text-[#E6E0E9]">
+            Más
+          </span>
+        </M3RippleButton>
+      </div>
     </footer>
   );
 };
-

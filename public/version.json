@@ -1,19 +1,19 @@
 {
-  "version": "1.0.47",
-  "version_name": "1.0.47",
-  "buildNumber": 2047,
-  "version_code": 2047,
+  "version": "1.0.48",
+  "version_name": "1.0.48",
+  "buildNumber": 2048,
+  "version_code": 2048,
   "download_url": "https://github.com/cuentaderecuperacion7525-hub/Boveda-Segura-Oficial/releases/latest/download/Boveda-Calculadora.apk",
   "fecha": "2027-01-01",
   "novedades": [
     {
-      "titulo": "Textos actualizados en ventanas de papelera y eliminación",
-      "descripcion": "Las confirmaciones para mover a la papelera ahora muestran claramente que podrás restaurar los archivos durante 30 días con el botón Mover (en singular o plural), y las de borrado permanente conservan Eliminar avisando que no se puede deshacer."
+      "titulo": "Menú desplegable Material 3 en el botón Más",
+      "descripcion": "Se reemplazó el menú Más por un menú desplegable compacto de Android (208 dp de ancho, #2B2930, esquinas de 16 dp, sombra suave, filas de 48 dp solo texto de 15 sp) anclado sobre el botón Más sin oscurecer la pantalla."
     }
   ],
   "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "Textos actualizados en ventanas de papelera y eliminación: Las confirmaciones para mover a la papelera ahora muestran claramente que podrás restaurar los archivos durante 30 días con el botón Mover (en singular o plural), y las de borrado permanente conservan Eliminar avisando que no se puede deshacer."
+    "Menú desplegable Material 3 en el botón Más: Se reemplazó el menú Más por un menú desplegable compacto de Android (208 dp de ancho, #2B2930, esquinas de 16 dp, sombra suave, filas de 48 dp solo texto de 15 sp) anclado sobre el botón Más sin oscurecer la pantalla."
   ],
   "mandatory": false
 }

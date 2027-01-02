@@ -138,7 +138,7 @@
 /* 2. Fixed Headers, Top Bars & Footers */
 [data-theme="light"] header.fixed,
 [data-theme="light"] header.sticky,
-[data-theme="light"] footer.fixed {
+[data-theme="light"] footer.fixed:not(.m3-viewer-bottom-bar) {
   background-color: rgba(255, 255, 255, 0.95) !important;
   border-color: #e2e8f0 !important;
   box-shadow: 0 2px 10px -2px rgba(0, 0, 0, 0.05) !important;
@@ -212,11 +212,11 @@ nav.fixed button.vault-nav-btn-inactive svg {
   box-shadow: 0 1px 4px rgba(2, 132, 199, 0.35) !important;
 }
 
-[data-theme="light"] footer.fixed button {
+[data-theme="light"] footer.fixed:not(.m3-viewer-bottom-bar) button {
   color: #334155 !important;
 }
 
-[data-theme="light"] footer.fixed button:hover {
+[data-theme="light"] footer.fixed:not(.m3-viewer-bottom-bar) button:hover {
   color: #0f172a !important;
 }
 
@@ -1122,5 +1122,83 @@ button.vault-primary-bio-btn svg,
   stroke: #ffffff !important;
   fill: none !important;
 }
+
+/* 23. Material 3 Dark Viewer Bottom Bar & "Más" Bottom Sheet */
+@keyframes m3-ripple-anim {
+  0% {
+    transform: scale(0);
+    opacity: 0.22;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+.m3-ripple-wave {
+  background-color: #E6E0E9;
+  transform: scale(0);
+  animation: m3-ripple-anim 480ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+@keyframes m3-dropdown-enter-anim {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.m3-dropdown-enter {
+  animation: m3-dropdown-enter-anim 160ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+.m3-viewer-bottom-bar,
+[data-theme="light"] .m3-viewer-bottom-bar,
+[data-theme="cyan"] .m3-viewer-bottom-bar,
+html.light .m3-viewer-bottom-bar,
+html.dark .m3-viewer-bottom-bar {
+  background-color: #1D1B20 !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: #E6E0E9 !important;
+}
+
+.m3-dropdown-menu,
+[data-theme="light"] .m3-dropdown-menu,
+[data-theme="cyan"] .m3-dropdown-menu,
+html.light .m3-dropdown-menu,
+html.dark .m3-dropdown-menu {
+  background-color: #2B2930 !important;
+  border: none !important;
+  box-shadow: 0 6px 16px -2px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.28) !important;
+  color: #E6E0E9 !important;
+}
+
+.m3-viewer-bottom-btn,
+.m3-viewer-bottom-btn span,
+.m3-viewer-bottom-btn svg,
+[data-theme="light"] .m3-viewer-bottom-btn,
+[data-theme="light"] .m3-viewer-bottom-btn span,
+[data-theme="light"] .m3-viewer-bottom-btn svg,
+[data-theme="cyan"] .m3-viewer-bottom-btn,
+[data-theme="cyan"] .m3-viewer-bottom-btn span,
+[data-theme="cyan"] .m3-viewer-bottom-btn svg,
+.m3-dropdown-item,
+.m3-dropdown-item span,
+[data-theme="light"] .m3-dropdown-item,
+[data-theme="light"] .m3-dropdown-item span,
+[data-theme="cyan"] .m3-dropdown-item,
+[data-theme="cyan"] .m3-dropdown-item span {
+  color: #E6E0E9 !important;
+}
+
+.m3-viewer-bottom-btn svg {
+  fill: currentColor !important;
+}
+
 
 

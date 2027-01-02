@@ -11,13 +11,13 @@ export interface VersionInfo {
   mandatory?: boolean;
 }
 
-export const APP_VERSION = '1.0.47';
+export const APP_VERSION = '1.0.48';
 export const CURRENT_APP_VERSION = APP_VERSION;
-export const CURRENT_BUILD_NUMBER = 2047;
+export const CURRENT_BUILD_NUMBER = 2048;
 export const CURRENT_RELEASE_DATE = '1 de enero de 2027';
 
 export const CURRENT_CHANGELOG: string[] = [
-  'Actualizados los textos de confirmación para mover a la papelera (singular y plural con botón Mover y aviso de 30 días) y de borrado permanente (botón Eliminar con aviso de que no se puede deshacer).',
+  'Menú Más rediseñado como DropdownMenu Material 3 oscuro (208 dp, #2B2930, 16 dp, filas solo texto de 48 dp y animación desde la esquina inferior derecha) sin cambiar funciones ni la barra inferior.',
 ];
 
 export const APP_VERSION_METADATA: VersionInfo = {

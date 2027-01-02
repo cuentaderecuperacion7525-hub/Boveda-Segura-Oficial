@@ -35,6 +35,7 @@ import { registerBackHandler } from '../services/backButtonService';
 import { exportVaultItemToDevice } from '../services/nativeVaultBridge';
 import { BarraAccionesInferior } from './BarraAccionesInferior';
 import { ModalEliminar } from './ModalEliminar';
+import { M3RippleButton } from './M3RippleButton';
 import { formatSize as formatBytes } from '../utils/formatUtils';
 import { DocumentReader } from './DocumentReader';
 import { generateVideoThumbnail, getCachedVideoThumbnail } from '../services/videoThumbnailService';
@@ -1694,7 +1695,7 @@ export const PhotoViewerModal: React.FC<VaultItemViewerModalProps> = ({
         )}
       </div>
 
-      {/* Menú Flotante "Más (⋮)" adaptado a los temas de la aplicación (Cian Neón y Tema Claro) */}
+      {/* Menú desplegable "Más" estilo Android Material 3 DropdownMenu */}
       {showMoreMenu && !isImmersive && (
         <>
           <div
@@ -1702,42 +1703,55 @@ export const PhotoViewerModal: React.FC<VaultItemViewerModalProps> = ({
             onClick={() => setShowMoreMenu(false)}
           />
           <div
+            role="menu"
+            aria-label="Más opciones"
             onClick={(e) => e.stopPropagation()}
-            className={`vault-more-menu-panel fixed z-[60] bg-[#0e1626]/95 backdrop-blur-2xl rounded-[28px] shadow-[0_16px_48px_rgba(0,0,0,0.85)] border border-slate-800/90 overflow-hidden animate-in fade-in duration-200 ${
+            style={
               isVideo
-                ? 'top-[calc(var(--safe-top,env(safe-area-inset-top,0px))+3.45rem)] right-4 w-72 zoom-in-95'
-                : 'bottom-[76px] left-5 right-5 sm:left-auto sm:right-6 sm:w-80 slide-in-from-bottom-3'
-            }`}
+                ? {
+                    top: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 3.45rem)',
+                    right: '8px',
+                    backgroundColor: '#2B2930',
+                    transformOrigin: 'top right',
+                  }
+                : {
+                    bottom: 'calc(80px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 8px)',
+                    right: '8px',
+                    backgroundColor: '#2B2930',
+                    transformOrigin: 'bottom right',
+                  }
+            }
+            className="m3-dropdown-menu m3-dropdown-enter fixed z-[60] w-[208px] py-2 rounded-[16px] bg-[#2B2930] border-0 overflow-hidden font-[Roboto,system-ui,-apple-system,sans-serif] select-none"
           >
-            <div className="vault-more-menu-list flex flex-col divide-y divide-slate-800/80">
+            <div className="flex flex-col w-full">
               {/* 1. Girar (solo para imágenes) */}
               {isPhoto && (
-                <button
-                  type="button"
+                <M3RippleButton
+                  role="menuitem"
                   onClick={handleRotate90AndPersist}
                   disabled={isRotatingSave}
-                  className="vault-more-menu-item w-full px-6 py-4 text-left text-[15px] font-medium text-slate-100 hover:text-[#00e5ff] active:opacity-75 transition-colors cursor-pointer"
+                  className="m3-dropdown-item w-full h-[48px] px-4 flex items-center bg-transparent text-left text-[15px] font-normal leading-[20px] text-[#E6E0E9] cursor-pointer disabled:opacity-50"
                 >
-                  Girar
-                </button>
+                  <span>Girar</span>
+                </M3RippleButton>
               )}
 
               {/* 2. Mover */}
-              <button
-                type="button"
+              <M3RippleButton
+                role="menuitem"
                 onClick={() => {
                   setShowMoreMenu(false);
                   setNewFolderInputOpen(false);
                   setIsMoveModalOpen(true);
                 }}
-                className="vault-more-menu-item w-full px-6 py-4 text-left text-[15px] font-medium text-slate-100 hover:text-[#00e5ff] active:opacity-75 transition-colors cursor-pointer"
+                className="m3-dropdown-item w-full h-[48px] px-4 flex items-center bg-transparent text-left text-[15px] font-normal leading-[20px] text-[#E6E0E9] cursor-pointer"
               >
-                Mover
-              </button>
+                <span>Mover</span>
+              </M3RippleButton>
 
               {/* 3. Agregar a Favoritos / Quitar de Favoritos */}
-              <button
-                type="button"
+              <M3RippleButton
+                role="menuitem"
                 onClick={async () => {
                   setShowMoreMenu(false);
                   const nextFav = !activeItem.record.isFavorite;
@@ -1747,31 +1761,33 @@ export const PhotoViewerModal: React.FC<VaultItemViewerModalProps> = ({
                     'success'
                   );
                 }}
-                className="vault-more-menu-item w-full px-6 py-4 text-left text-[15px] font-medium text-slate-100 hover:text-[#00e5ff] active:opacity-75 transition-colors cursor-pointer"
+                className="m3-dropdown-item w-full h-[48px] px-4 flex items-center bg-transparent text-left text-[15px] font-normal leading-[20px] text-[#E6E0E9] cursor-pointer"
               >
-                {activeItem.record.isFavorite ? 'Quitar de Favoritos' : 'Agregar a Favoritos'}
-              </button>
+                <span>
+                  {activeItem.record.isFavorite ? 'Quitar de Favoritos' : 'Agregar a Favoritos'}
+                </span>
+              </M3RippleButton>
 
               {/* 4. Cambiar nombre */}
-              <button
-                type="button"
+              <M3RippleButton
+                role="menuitem"
                 onClick={handleOpenRenameModal}
-                className="vault-more-menu-item w-full px-6 py-4 text-left text-[15px] font-medium text-slate-100 hover:text-[#00e5ff] active:opacity-75 transition-colors cursor-pointer"
+                className="m3-dropdown-item w-full h-[48px] px-4 flex items-center bg-transparent text-left text-[15px] font-normal leading-[20px] text-[#E6E0E9] cursor-pointer"
               >
-                Cambiar nombre
-              </button>
+                <span>Cambiar nombre</span>
+              </M3RippleButton>
 
-              {/* 5. Información del archivo */}
-              <button
-                type="button"
+              {/* 5. Información */}
+              <M3RippleButton
+                role="menuitem"
                 onClick={() => {
                   setShowMoreMenu(false);
                   setShowDetails((prev) => !prev);
                 }}
-                className="vault-more-menu-item w-full px-6 py-4 text-left text-[15px] font-medium text-slate-100 hover:text-[#00e5ff] active:opacity-75 transition-colors cursor-pointer"
+                className="m3-dropdown-item w-full h-[48px] px-4 flex items-center bg-transparent text-left text-[15px] font-normal leading-[20px] text-[#E6E0E9] cursor-pointer"
               >
-                Información del archivo
-              </button>
+                <span>Información</span>
+              </M3RippleButton>
             </div>
           </div>
         </>
