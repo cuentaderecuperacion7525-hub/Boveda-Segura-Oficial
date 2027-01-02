@@ -1,8 +1,8 @@
 {
-  "version": "1.0.52",
-  "version_name": "1.0.52",
-  "buildNumber": 2052,
-  "version_code": 2052,
+  "version": "1.0.53",
+  "version_name": "1.0.53",
+  "buildNumber": 2053,
+  "version_code": 2053,
   "download_url": "https://github.com/cuentaderecuperacion7525-hub/Boveda-Segura-Oficial/releases/latest/download/Boveda-Calculadora.apk",
   "fecha": "2027-01-01",
   "novedades": [
@@ -17,8 +17,8 @@
   ],
   "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "Unificación completa de archivos grandes y generales bajo el visor Material 3 (Compartir, Copiar, Eliminar, Más y Papelera).",
-    "Copia de seguridad unificada (.boveda) y compatibilidad total con tema claro y oscuro."
+    "Sistema único unificado en toda la bóveda: Los archivos grandes, aplicaciones y archivos generales ahora usan la misma barra inferior Material 3, menú Más, diálogo de papelera y adaptación automática de temas claro y oscuro.",
+    "Copia de seguridad completa en un solo archivo (.boveda): Exportación e importación unificada en Descargas con soporte completo para .boveda, .json y .bovedafile tras restablecer el dispositivo."
   ],
   "mandatory": false
 }
