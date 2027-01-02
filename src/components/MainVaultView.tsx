@@ -479,7 +479,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
 
   // Modals
   const [activeViewerItem, setActiveViewerItem] = useState<DecryptedVaultItem | null>(null);
-  const [activeLargeFileItem, setActiveLargeFileItem] = useState<DecryptedVaultItem | null>(null);
   const [largeFileProgress, setLargeFileProgress] = useState<LargeFileProgress | null>(null);
   const [pendingDeleteOriginal, setPendingDeleteOriginal] = useState<{
     id: string;
@@ -498,7 +497,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
   const [recentImportedItems, setRecentImportedItems] = useState<{ name: string; size: number }[]>([]);
   const [showBatchDeleteModal, setShowBatchDeleteModal] = useState<boolean>(false);
   const [isDeletingBatch, setIsDeletingBatch] = useState<boolean>(false);
-  const [pendingLargeFileDeleteId, setPendingLargeFileDeleteId] = useState<string | null>(null);
   const longPressTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const isLongPressTriggered = useRef<boolean>(false);
   const [encryptingProgress, setEncryptingProgress] = useState<{
@@ -869,17 +867,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
   }, [pendingDeleteOriginal, isDeletingOriginal]);
 
   useEffect(() => {
-    if (activeLargeFileItem) {
-      return registerBackHandler('main_large_file_modal', () => {
-        if (!largeFileProgress) {
-          setActiveLargeFileItem(null);
-        }
-        return true;
-      }, 95);
-    }
-  }, [activeLargeFileItem, largeFileProgress]);
-
-  useEffect(() => {
     if (isCameraOpen) {
       return registerBackHandler('main_camera_open', () => {
         setIsCameraOpen(false);
@@ -932,15 +919,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       }, 80);
     }
   }, [showBatchDeleteModal]);
-
-  useEffect(() => {
-    if (pendingLargeFileDeleteId) {
-      return registerBackHandler('main_large_file_delete', () => {
-        setPendingLargeFileDeleteId(null);
-        return true;
-      }, 99);
-    }
-  }, [pendingLargeFileDeleteId]);
 
   useEffect(() => {
     if (isWhatsAppFabOpen) {
@@ -1585,7 +1563,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       await moveToTrash(id);
       setItems((prev) => prev.filter((p) => p.id !== id));
       setActiveViewerItem(null);
-      setActiveLargeFileItem((prev) => (prev && prev.id === id ? null : prev));
       showToast('Elemento movido a la Papelera de Reciclaje (30 días)', 'info');
     } catch (err) {
       console.error('Error moving item to trash:', err);
@@ -1598,7 +1575,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
     await deleteMultipleEncryptedItems([id]);
     setItems((prev) => prev.filter((p) => p.id !== id));
     setActiveViewerItem(null);
-    setActiveLargeFileItem((prev) => (prev && prev.id === id ? null : prev));
   };
 
   const handleToggleFavorite = async (id: string, isFav: boolean) => {
@@ -1611,9 +1587,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
     setActiveViewerItem((prev) =>
       prev && prev.id === id ? { ...prev, record: { ...prev.record, isFavorite: isFav } } : prev
     );
-    setActiveLargeFileItem((prev) =>
-      prev && prev.id === id ? { ...prev, record: { ...prev.record, isFavorite: isFav } } : prev
-    );
   };
 
   const handleRenameSingleItem = async (id: string, newName: string) => {
@@ -1624,9 +1597,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
       )
     );
     setActiveViewerItem((prev) =>
-      prev && prev.id === id ? { ...prev, record: { ...prev.record, name: newName } } : prev
-    );
-    setActiveLargeFileItem((prev) =>
       prev && prev.id === id ? { ...prev, record: { ...prev.record, name: newName } } : prev
     );
     showToast(`Nombre cambiado a "${newName}"`, 'success');
@@ -1642,15 +1612,16 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
     setActiveViewerItem((prev) =>
       prev && prev.id === id ? { ...prev, record: { ...prev.record, album: targetFolder } } : prev
     );
-    setActiveLargeFileItem((prev) =>
-      prev && prev.id === id ? { ...prev, record: { ...prev.record, album: targetFolder } } : prev
-    );
     showToast(`Movido a la carpeta "${targetFolder}"`, 'success');
   };
 
   const handleCopySingleItem = async (id: string, targetFolder: string) => {
     const sourceItem = items.find((p) => p.id === id);
     if (!sourceItem) return;
+    if (sourceItem.record.isNativeLargeFile) {
+      showToast('Los archivos grandes no se duplican para ahorrar espacio; usa "Mover" en Más.', 'info');
+      return;
+    }
 
     const currentAlbum = sourceItem.record.album || 'General';
     let copyName = sourceItem.record.name || 'archivo';
@@ -3126,11 +3097,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                     key={item.id}
                     onClick={() => {
                       if (item.realItem) {
-                        if (item.realItem.record.isNativeLargeFile) {
-                          setActiveLargeFileItem(item.realItem);
-                        } else {
-                          setActiveViewerItem(item.realItem);
-                        }
+                        setActiveViewerItem(item.realItem);
                       }
                     }}
                     className="flex items-center justify-between p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.99] group shadow-sm hover:shadow-md"
@@ -3856,8 +3823,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                                   }
                                   if (isSelectMode) {
                                     toggleSelectItem(item.id, {} as React.MouseEvent);
-                                  } else if (item.record.isNativeLargeFile) {
-                                    setActiveLargeFileItem(item);
                                   } else {
                                     setActiveViewerItem(item);
                                   }
@@ -4032,8 +3997,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                                     }
                                     if (isSelectMode) {
                                       toggleSelectItem(item.id, {} as React.MouseEvent);
-                                    } else if (item.record.isNativeLargeFile) {
-                                      setActiveLargeFileItem(item);
                                     } else {
                                       setActiveViewerItem(item);
                                     }
@@ -4094,8 +4057,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                                   onClick={() => {
                                     if (isSelectMode) {
                                       toggleSelectItem(item.id, {} as React.MouseEvent);
-                                    } else if (item.record.isNativeLargeFile) {
-                                      setActiveLargeFileItem(item);
                                     } else {
                                       setActiveViewerItem(item);
                                     }
@@ -4760,6 +4721,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
           onMoveItem={handleMoveSingleItem}
           onCopyItemToFolder={handleCopySingleItem}
           onUpdateItemBlob={handleUpdateItemBlob}
+          onExportLargeFile={handleDecryptExportLarge}
           availableFolders={(() => {
             const itemCat = activeViewerItem.record.category || 'photo';
             const baseList = customFolders[itemCat] || ['General'];
@@ -4920,128 +4882,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         </div>
       )}
 
-      {/* Large File Detail & Encrypted Backup Modal */}
-      {activeLargeFileItem && (
-        <div
-          className="fixed inset-0 z-[55] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => {
-            if (!largeFileProgress) setActiveLargeFileItem(null);
-          }}
-        >
-          <div
-            className="w-full max-w-md bg-[#0a121d] border border-slate-700/80 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 flex items-center justify-center shrink-0">
-                  <Archive className="w-6 h-6" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm sm:text-base font-bold text-white break-all leading-snug">
-                    {activeLargeFileItem.record.name}
-                  </h3>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    {formatSize(activeLargeFileItem.record.size || 0)}
-                    {activeLargeFileItem.record.encryptedSize
-                      ? ` · Cifrado: ${formatSize(activeLargeFileItem.record.encryptedSize)}`
-                      : ''}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveLargeFileItem(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                aria-label="Cerrar"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="rounded-2xl bg-slate-900/70 border border-slate-800 p-3 space-y-1.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400">Protección</span>
-                <span className="text-emerald-400 font-semibold flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  AES-256 por partes
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400">Carpeta</span>
-                <span className="text-slate-200 font-medium truncate max-w-[180px]">
-                  {activeLargeFileItem.record.album || 'General'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400">Guardado</span>
-                <span className="text-slate-200">
-                  {new Date(activeLargeFileItem.record.timestamp).toLocaleDateString('es-ES', {
-                    day: 'numeric',
-                    month: 'short',
-                    year: 'numeric',
-                  })}
-                </span>
-              </div>
-            </div>
-
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => handleDecryptExportLarge(activeLargeFileItem)}
-                  className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Descargar archivo original</span>
-                </button>
-
-                <div className="grid grid-cols-3 gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const targetId = activeLargeFileItem.id;
-                      setActiveLargeFileItem(null);
-                      setSelectedIds(new Set([targetId]));
-                      setIsMoveModalOpen(true);
-                    }}
-                    className="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-[11px] font-medium flex flex-col items-center gap-1 cursor-pointer"
-                  >
-                    <FolderInput className="w-4 h-4 text-slate-300" />
-                    <span>Mover</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleToggleFavorite(
-                        activeLargeFileItem.id,
-                        !activeLargeFileItem.record.isFavorite
-                      )
-                    }
-                    className="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-[11px] font-medium flex flex-col items-center gap-1 cursor-pointer"
-                  >
-                    <Heart
-                      className={`w-4 h-4 ${
-                        activeLargeFileItem.record.isFavorite
-                          ? 'fill-rose-500 text-rose-500'
-                          : 'text-slate-300'
-                      }`}
-                    />
-                    <span>{activeLargeFileItem.record.isFavorite ? 'Quitar fav.' : 'Favorito'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPendingLargeFileDeleteId(activeLargeFileItem.id)}
-                    className="py-2 px-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-[11px] font-medium flex flex-col items-center gap-1 cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    <span>Papelera</span>
-                  </button>
-                </div>
-              </div>
-          </div>
-        </div>
-      )}
-
       {/* Streaming Large File Progress Overlay */}
       {largeFileProgress && (
         <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 select-none">
@@ -5197,23 +5037,6 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
           </div>
         </div>
       )}
-
-      {/* Single Large File Delete Confirmation Modal (Unified Material 3 Dark Design) */}
-      <ModalEliminar
-        isOpen={pendingLargeFileDeleteId !== null}
-        onClose={() => setPendingLargeFileDeleteId(null)}
-        onConfirmar={async () => {
-          if (!pendingLargeFileDeleteId) return;
-          const idToDelete = pendingLargeFileDeleteId;
-          setPendingLargeFileDeleteId(null);
-          await handleDeleteItem(idToDelete);
-        }}
-        title="¿Mover a la papelera?"
-        message="Podrás restaurarlo durante 30 días. Después se eliminará definitivamente."
-        confirmLabel="Mover"
-        cancelLabel="Cancelar"
-        loadingLabel="Moviendo..."
-      />
 
       {/* Batch Delete Confirmation Modal (Unified Material 3 Dark Design) */}
       <ModalEliminar

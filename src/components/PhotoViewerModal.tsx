@@ -29,6 +29,8 @@ import {
   Music,
   Check,
   Edit2,
+  Archive,
+  ShieldCheck,
 } from 'lucide-react';
 import { EncryptedVaultItem } from '../db/vaultDb';
 import { registerBackHandler } from '../services/backButtonService';
@@ -61,6 +63,7 @@ interface VaultItemViewerModalProps {
   onMoveItem?: (id: string, targetFolder: string) => Promise<void>;
   onCopyItemToFolder?: (id: string, targetFolder: string) => Promise<void>;
   onUpdateItemBlob?: (id: string, newBlob: Blob) => Promise<string | void>;
+  onExportLargeFile?: (item: DecryptedVaultItem) => Promise<void>;
   availableFolders?: string[];
   onCreateFolder?: (folderName: string) => void;
   showToast: (msg: string, type?: 'info' | 'success' | 'alert' | 'error') => void;
@@ -77,6 +80,7 @@ export const PhotoViewerModal: React.FC<VaultItemViewerModalProps> = ({
   onMoveItem,
   onCopyItemToFolder,
   onUpdateItemBlob,
+  onExportLargeFile,
   availableFolders = ['General'],
   onCreateFolder,
   showToast,
@@ -639,11 +643,15 @@ export const PhotoViewerModal: React.FC<VaultItemViewerModalProps> = ({
 
   if (!activeItem) return null;
 
-  const isVideo = activeItem.record.category === 'video';
-  const isAudio = activeItem.record.category === 'audio' || activeItem.record.mimeType?.startsWith('audio/');
-  const isDocument = activeItem.record.category === 'document';
-  const isApp = activeItem.record.category === 'app';
-  const isPhoto = activeItem.record.category === 'photo';
+  const isLargeFile = Boolean(activeItem.record.isNativeLargeFile);
+  const isVideo = activeItem.record.category === 'video' && !isLargeFile;
+  const isAudio =
+    (activeItem.record.category === 'audio' || activeItem.record.mimeType?.startsWith('audio/')) &&
+    !isLargeFile;
+  const isDocument = activeItem.record.category === 'document' && !isLargeFile;
+  const isApp = activeItem.record.category === 'app' && !isLargeFile;
+  const isPhoto = activeItem.record.category === 'photo' && !isLargeFile;
+  const isGenericFileView = !isPhoto && !isVideo && !isAudio && !isDocument;
 
   const handleExport = async () => {
     if (!activeItem || isExporting) return;
@@ -707,6 +715,14 @@ export const PhotoViewerModal: React.FC<VaultItemViewerModalProps> = ({
   const handleShare = async () => {
     if (!activeItem) return;
     setShowMoreMenu(false);
+    if (isLargeFile) {
+      if (onExportLargeFile) {
+        await onExportLargeFile(activeItem);
+      } else {
+        showToast('Usa "Descargar archivo original" para guardar o compartir este archivo.', 'info');
+      }
+      return;
+    }
     try {
       const response = await fetch(activeItem.blobUrl);
       const blob = await response.blob();
@@ -1118,11 +1134,21 @@ export const PhotoViewerModal: React.FC<VaultItemViewerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black flex flex-col justify-between select-none overflow-hidden">
-      {/* Top Bar para videos (estilo Google Fotos) y para apps */}
+    <div
+      className={`fixed inset-0 z-50 flex flex-col justify-between select-none overflow-hidden ${
+        isGenericFileView ? 'bg-[#F1F5F9] dark:bg-[#060B14]' : 'bg-black'
+      }`}
+    >
+      {/* Top Bar para videos (estilo Google Fotos) y para vista unificada de archivos */}
       {!isPhoto && !isAudio && !isDocument && (
         <header
-          className={`vault-video-header absolute top-0 left-0 right-0 px-4 safe-top-sticky pb-6 bg-gradient-to-b from-black/90 via-black/55 to-transparent flex items-center justify-between text-white z-30 transition-opacity duration-300 ease-in-out ${
+          className={`${
+            isVideo
+              ? 'vault-video-header bg-gradient-to-b from-black/90 via-black/55 to-transparent text-white'
+              : 'bg-white/85 dark:bg-[#060B14]/85 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/70 text-slate-900 dark:text-white'
+          } absolute top-0 left-0 right-0 px-4 safe-top-sticky ${
+            isVideo ? 'pb-6' : 'pb-3'
+          } flex items-center justify-between z-30 transition-opacity duration-300 ease-in-out ${
             isImmersive || (isVideo && !showVideoControls)
               ? 'opacity-0 pointer-events-none'
               : 'opacity-100'
@@ -1187,24 +1213,28 @@ export const PhotoViewerModal: React.FC<VaultItemViewerModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="vault-video-btn-glass w-10 h-10 rounded-full flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer shrink-0"
+                  className="vault-viewer-floating-btn w-10 h-10 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer shrink-0"
                   title="Cerrar (Esc)"
                 >
-                  <X className="w-5 h-5 text-white" />
+                  <X className="w-5 h-5" />
                 </button>
                 <div className="text-left min-w-0">
-                  <h4 className="text-[15px] font-medium text-white truncate leading-tight drop-shadow">
+                  <h4 className="text-[15px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
                     {activeItem.record.name}
                   </h4>
-                  <div className="flex items-center gap-1.5 text-[12px] text-white/90 font-normal leading-tight pt-0.5 drop-shadow">
+                  <div className="flex items-center gap-1.5 text-[12px] text-slate-500 dark:text-slate-400 font-normal leading-tight pt-0.5">
                     <span>{new Date(activeItem.record.timestamp).toLocaleDateString()}</span>
                     <span>·</span>
                     <span>
-                      {activeItem.record.category === 'document'
+                      {isLargeFile
+                        ? 'Archivo grande'
+                        : activeItem.record.category === 'document'
                         ? 'Documentos'
                         : activeItem.record.category === 'app'
                         ? 'Aplicaciones'
-                        : 'Audio'}
+                        : activeItem.record.category === 'other'
+                        ? 'Archivos'
+                        : 'Archivo'}
                     </span>
                     <span>·</span>
                     <span>
@@ -1218,10 +1248,10 @@ export const PhotoViewerModal: React.FC<VaultItemViewerModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowDetails(!showDetails)}
-                  className="vault-video-btn-glass w-10 h-10 rounded-full flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer"
+                  className="vault-viewer-floating-btn w-10 h-10 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer"
                   title="Detalles"
                 >
-                  <Info className="w-5 h-5 text-white" />
+                  <Info className="w-5 h-5" />
                 </button>
               </div>
             </>
@@ -1565,59 +1595,95 @@ export const PhotoViewerModal: React.FC<VaultItemViewerModalProps> = ({
           />
         )}
 
-        {/* APPLICATION / PACKAGE VIEW */}
-        {isApp && (
+        {/* UNIFIED GENERIC FILE / LARGE FILE / APP VIEW */}
+        {isGenericFileView && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-[#0a121d] border border-slate-800/90 rounded-3xl p-6 sm:p-8 text-center shadow-2xl"
+            className="w-full max-w-md bg-white dark:bg-[#0a121d] border border-slate-200 dark:border-slate-800/90 rounded-3xl p-5 sm:p-6 shadow-xl space-y-4 my-auto"
           >
-            <div className="w-20 h-20 bg-emerald-500/10 border border-emerald-500/30 rounded-3xl flex items-center justify-center mx-auto mb-4 text-emerald-400 shadow-lg shadow-emerald-500/10">
-              {activeItem.record.name.endsWith('.apk') ? (
-                <Smartphone className="w-10 h-10" />
-              ) : activeItem.record.name.endsWith('.zip') || activeItem.record.name.endsWith('.rar') ? (
-                <Box className="w-10 h-10" />
-              ) : (
-                <FileCode className="w-10 h-10" />
-              )}
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div
+                className={`w-14 h-14 rounded-2xl border flex items-center justify-center shrink-0 ${
+                  isApp
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-sky-500/10 border-sky-500/30 text-sky-600 dark:text-cyan-400'
+                }`}
+              >
+                {activeItem.record.name.toLowerCase().endsWith('.apk') ? (
+                  <Smartphone className="w-7 h-7" />
+                ) : isLargeFile ? (
+                  <Archive className="w-7 h-7" />
+                ) : activeItem.record.name.toLowerCase().endsWith('.zip') ||
+                  activeItem.record.name.toLowerCase().endsWith('.rar') ? (
+                  <Box className="w-7 h-7" />
+                ) : (
+                  <FileCode className="w-7 h-7" />
+                )}
+              </div>
+              <div className="min-w-0 text-left">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white break-all leading-snug">
+                  {activeItem.record.name}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {formatBytes(activeItem.record.size || 0)}
+                  {isLargeFile && activeItem.record.encryptedSize
+                    ? ` · Cifrado: ${formatBytes(activeItem.record.encryptedSize)}`
+                    : ''}
+                </p>
+              </div>
             </div>
 
-            <h3 className="text-lg font-bold text-white mb-1 break-all">
-              {activeItem.record.name}
-            </h3>
-            <p className="text-xs text-slate-400 mb-6">
-              Aplicación / Paquete protegido con AES-GCM 256 bits
-            </p>
-
-            <div className="bg-slate-900/80 rounded-2xl p-4 border border-slate-800 text-left text-xs space-y-2 mb-6">
-              <div className="flex justify-between text-slate-400">
-                <span>Tipo de paquete:</span>
-                <span className="font-semibold text-slate-200">
-                  {activeItem.record.name.split('.').pop()?.toUpperCase() || 'BINARIO'}
+            <div className="rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400">Protección</span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {isLargeFile ? 'AES-256 por partes' : 'AES-GCM 256 bits'}
                 </span>
               </div>
-              <div className="flex justify-between text-slate-400">
-                <span>Tamaño:</span>
-                <span className="font-semibold text-slate-200">
-                  {formatBytes(activeItem.record.size)}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400">Carpeta</span>
+                <span className="text-slate-800 dark:text-slate-200 font-medium truncate max-w-[190px]">
+                  {activeItem.record.album || 'General'}
                 </span>
               </div>
-              <div className="flex justify-between text-slate-400">
-                <span>Cifrado en reposo:</span>
-                <span className="text-emerald-400 font-mono text-[11px]">Activo (Local)</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400">Guardado</span>
+                <span className="text-slate-800 dark:text-slate-200">
+                  {new Date(activeItem.record.timestamp).toLocaleDateString('es-ES', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                </span>
               </div>
             </div>
 
             <button
-              onClick={handleExport}
+              type="button"
+              onClick={() => {
+                if (isLargeFile && onExportLargeFile) {
+                  onExportLargeFile(activeItem);
+                } else {
+                  handleExport();
+                }
+              }}
               disabled={isExporting}
-              className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold rounded-2xl shadow-lg shadow-emerald-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 px-4 rounded-2xl bg-[#0284c7] dark:bg-white hover:bg-[#0369a1] dark:hover:bg-slate-100 text-white dark:text-slate-950 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer shadow-sm"
             >
-              <PackageCheck className={`w-5 h-5 ${isExporting ? 'animate-bounce' : ''}`} />
-              <span>{isExporting ? 'Sacando paquete...' : 'Descargar e Instalar / Ejecutar'}</span>
+              {isApp ? (
+                <PackageCheck className={`w-4 h-4 ${isExporting ? 'animate-bounce' : ''}`} />
+              ) : (
+                <Download className={`w-4 h-4 ${isExporting ? 'animate-bounce' : ''}`} />
+              )}
+              <span>
+                {isExporting
+                  ? 'Preparando archivo...'
+                  : isApp
+                  ? 'Descargar e Instalar / Ejecutar'
+                  : 'Descargar archivo original'}
+              </span>
             </button>
-            <p className="text-[11px] text-slate-500 mt-2">
-              El archivo se descifrará en tu navegador para que puedas guardarlo o abrirlo en tu dispositivo.
-            </p>
           </div>
         )}
 
@@ -1688,7 +1754,9 @@ export const PhotoViewerModal: React.FC<VaultItemViewerModalProps> = ({
                 <span>Álbum: {activeItem.record.album || 'General'}</span>
               </div>
               <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-800/80">
-                Cifrado: AES-GCM 256 bits · Almacenado localmente en IndexedDB.
+                {isLargeFile
+                  ? 'Cifrado: AES-256 por partes · Almacenamiento nativo seguro.'
+                  : 'Cifrado: AES-GCM 256 bits · Almacenado localmente en IndexedDB.'}
               </div>
             </div>
           </>
@@ -1797,6 +1865,10 @@ export const PhotoViewerModal: React.FC<VaultItemViewerModalProps> = ({
           onCompartir={handleShare}
           onCopiar={() => {
             setShowMoreMenu(false);
+            if (isLargeFile) {
+              showToast('Los archivos grandes no se duplican para ahorrar espacio; usa "Mover" en Más.', 'info');
+              return;
+            }
             setNewFolderInputOpen(false);
             setIsCopyModalOpen(true);
           }}

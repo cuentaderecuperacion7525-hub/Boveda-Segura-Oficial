@@ -7,18 +7,18 @@
   "fecha": "2027-01-01",
   "novedades": [
     {
-      "titulo": "Copia de seguridad completa en un solo archivo (.boveda)",
-      "descripcion": "Al crear tu copia de seguridad desde Ajustes se guarda en Descargas un único archivo cifrado (.boveda) con tus fotos, videos, notas, carpetas y archivos grandes incluidos."
+      "titulo": "Sistema único unificado en toda la bóveda",
+      "descripcion": "Los archivos grandes, aplicaciones y archivos generales ahora usan la misma barra inferior Material 3, menú Más, diálogo de papelera y adaptación automática de temas claro y oscuro."
     },
     {
-      "titulo": "Restauración segura y corrección de compilación nativa",
-      "descripcion": "El botón Restaurar Copia en Ajustes lee archivos .boveda, .json y .bovedafile anteriores por streaming nativo, con corrección del plugin nativo Android."
+      "titulo": "Copia de seguridad completa en un solo archivo (.boveda)",
+      "descripcion": "Exportación e importación unificada en Descargas con soporte completo para .boveda, .json y .bovedafile tras restablecer el dispositivo."
     }
   ],
   "releaseDate": "1 de enero de 2027",
   "changelog": [
-    "Copia de seguridad completa en un solo archivo (.boveda): Al crear tu copia de seguridad desde Ajustes se guarda en Descargas un único archivo cifrado (.boveda) con tus fotos, videos, notas, carpetas y archivos grandes incluidos.",
-    "Restauración segura y corrección de compilación nativa: El botón Restaurar Copia en Ajustes lee archivos .boveda, .json y .bovedafile anteriores por streaming nativo, con corrección del plugin nativo Android."
+    "Unificación completa de archivos grandes y generales bajo el visor Material 3 (Compartir, Copiar, Eliminar, Más y Papelera).",
+    "Copia de seguridad unificada (.boveda) y compatibilidad total con tema claro y oscuro."
   ],
   "mandatory": false
 }

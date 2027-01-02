@@ -17,8 +17,8 @@ export const CURRENT_BUILD_NUMBER = 2052;
 export const CURRENT_RELEASE_DATE = '1 de enero de 2027';
 
 export const CURRENT_CHANGELOG: string[] = [
-  'Copia de seguridad completa (.boveda) con un solo botón que incluye archivos grandes y elementos normales.',
-  'Corrección de compilación en plugin nativo Android y restauración compatible con .boveda, .json y .bovedafile.',
+  'Unificación completa de archivos grandes y generales bajo el visor Material 3 (Compartir, Copiar, Eliminar, Más y Papelera).',
+  'Copia de seguridad unificada (.boveda) y compatibilidad total con tema claro y oscuro.',
 ];
 
 export const APP_VERSION_METADATA: VersionInfo = {
