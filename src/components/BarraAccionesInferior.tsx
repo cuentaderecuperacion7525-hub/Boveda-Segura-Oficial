@@ -22,7 +22,6 @@ export const BarraAccionesInferior: React.FC<BarraAccionesProps> = ({
     <footer
       onClick={(e) => e.stopPropagation()}
       style={{
-        backgroundColor: '#1D1B20',
         paddingBottom: 'var(--safe-bottom, env(safe-area-inset-bottom, 0px))',
       }}
       className={`m3-viewer-bottom-bar fixed bottom-0 left-0 right-0 z-50 w-full bg-[#1D1B20] border-0 shadow-none transition-all duration-300 select-none font-[Roboto,system-ui,-apple-system,sans-serif] ${

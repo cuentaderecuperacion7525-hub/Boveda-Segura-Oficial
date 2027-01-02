@@ -445,16 +445,7 @@ export const ProfileVaultView: React.FC<ProfileVaultViewProps> = ({
       : dynamicCategories.reduce((acc, cat) => acc + cat.bytes, 0);
   const initials = userProfileService.getInitials(profile);
 
-  // Formato estricto en "MB" para todas las categorías de la bóveda
-  const formatStorageMB = (bytes?: number): string => {
-    if (!bytes || bytes <= 0) return '0 MB';
-    const mb = bytes / (1024 * 1024);
-    if (mb < 0.01) return '< 0.01 MB';
-    if (mb < 1) return `${mb.toFixed(2)} MB`;
-    return `${mb.toFixed(1)} MB`;
-  };
-
-  // Formato para el almacenamiento libre del dispositivo (GB si >= 1 GB, o MB)
+  // El almacenamiento libre del dispositivo usa el mismo formato automático GB/MB (con texto "Calculando..." si aún carga)
   const formatFreeDeviceStorage = (bytes?: number): string => {
     if (!bytes || bytes <= 0) return 'Calculando...';
     const gb = bytes / (1024 * 1024 * 1024);
@@ -669,13 +660,13 @@ export const ProfileVaultView: React.FC<ProfileVaultViewProps> = ({
           </div>
         </div>
 
-        {/* Cifra grande del almacenamiento total en MB */}
+        {/* Cifra grande del almacenamiento total automático en GB/MB */}
         <div className="pt-0.5">
           <span
             className="text-4xl sm:text-5xl font-black font-mono tracking-tight"
             style={{ color: 'var(--theme-primary, #60a5fa)' }}
           >
-            {formatStorageMB(totalVaultBytes)}
+            {formatSize(totalVaultBytes)}
           </span>
         </div>
 
@@ -727,7 +718,7 @@ export const ProfileVaultView: React.FC<ProfileVaultViewProps> = ({
                   <span style={{ color: 'var(--theme-text-main, #ffffff)' }}>{cat.label}</span>
                 </div>
                 <span className="font-mono text-sm" style={{ color: 'var(--theme-text-muted, #cbd5e1)' }}>
-                  {formatStorageMB(cat.bytes)}
+                  {formatSize(cat.bytes)}
                 </span>
               </div>
             ))}

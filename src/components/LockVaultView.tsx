@@ -887,11 +887,11 @@ export const LockVaultView: React.FC<LockVaultViewProps> = ({
       className="min-h-screen flex flex-col justify-center items-center p-4 transition-colors duration-250 select-none"
       style={{
         background:
-          authViewMode === 'welcome' && isRegisteredUser && remainingLockout <= 0
+          authViewMode === 'welcome' && isRegisteredUser && remainingLockout <= 0 && isLightTheme
             ? 'radial-gradient(circle at center, #CDE3F3 0%, #EEF3FA 100%)'
             : 'var(--theme-bg-main, #060b14)',
         color:
-          authViewMode === 'welcome' && isRegisteredUser && remainingLockout <= 0
+          authViewMode === 'welcome' && isRegisteredUser && remainingLockout <= 0 && isLightTheme
             ? '#0E1940'
             : 'var(--theme-text-main, #f8fafc)',
       }}
@@ -902,7 +902,10 @@ export const LockVaultView: React.FC<LockVaultViewProps> = ({
           className="w-[500px] h-[500px] rounded-full blur-[140px] transition-all duration-500"
           style={{
             backgroundColor: remainingLockout > 0 ? '#F87171' : 'var(--theme-primary, #00e5ff)',
-            opacity: remainingLockout > 0 || (authViewMode === 'welcome' && isRegisteredUser) ? 0 : 0.2,
+            opacity:
+              remainingLockout > 0 || (authViewMode === 'welcome' && isRegisteredUser && isLightTheme)
+                ? 0
+                : 0.2,
           }}
         />
       </div>
@@ -999,11 +1002,11 @@ export const LockVaultView: React.FC<LockVaultViewProps> = ({
 
             {/* Texto "Buenos días" (15 px, regular) */}
             <span
-              className="text-[15px] font-normal tracking-normal leading-tight text-[#0E1940]"
+              className="text-[15px] font-normal tracking-normal leading-tight"
               style={{
                 fontSize: '15px',
                 fontWeight: 400,
-                color: '#0E1940',
+                color: isLightTheme ? '#0E1940' : '#94a3b8',
               }}
             >
               {getTimeGreeting()}
@@ -1011,13 +1014,13 @@ export const LockVaultView: React.FC<LockVaultViewProps> = ({
 
             {/* Nombre de usuario en UNA sola línea, serif editorial negrita 26 px */}
             <h2
-              className="text-[26px] font-serif font-bold tracking-tight leading-tight mt-1 text-[#0E1940] whitespace-nowrap overflow-hidden text-ellipsis max-w-full"
+              className="text-[26px] font-serif font-bold tracking-tight leading-tight mt-1 whitespace-nowrap overflow-hidden text-ellipsis max-w-full"
               title={userDisplayName}
               style={{
                 fontFamily: "'Newsreader', ui-serif, Georgia, Cambria, 'Times New Roman', serif",
                 fontSize: '26px',
                 fontWeight: 700,
-                color: '#0E1940',
+                color: isLightTheme ? '#0E1940' : '#f8fafc',
               }}
             >
               {userDisplayName}
@@ -1026,15 +1029,15 @@ export const LockVaultView: React.FC<LockVaultViewProps> = ({
             {/* Reflexión diaria motivacional (366 frases únicas por día de calendario, independiente del año) */}
             <p
               className="mt-5 max-w-[295px] text-[13.5px] leading-relaxed font-normal italic"
-              style={{ color: 'rgba(14, 25, 64, 0.74)' }}
+              style={{ color: isLightTheme ? 'rgba(14, 25, 64, 0.74)' : 'rgba(226, 232, 240, 0.78)' }}
             >
               “{dailyReflection}”
             </p>
 
             {/* Error discreto si la huella falló o se canceló */}
             {errorMessage && (
-              <div className="mt-5 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs font-semibold text-rose-800 animate-in fade-in max-w-xs">
-                <ShieldAlert className="w-4 h-4 shrink-0 text-rose-600" />
+              <div className="mt-5 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs font-semibold text-rose-800 dark:text-rose-200 animate-in fade-in max-w-xs">
+                <ShieldAlert className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
                 <span>{errorMessage}</span>
               </div>
             )}
@@ -1044,20 +1047,22 @@ export const LockVaultView: React.FC<LockVaultViewProps> = ({
           <div className="w-full flex flex-col gap-[12px] pt-2 pb-1 text-center">
             {isBioEnrolled ? (
               <>
-                {/* Botón principal: relleno azul marino #0E1940, 52 px de alto, esquinas muy redondeadas, texto blanco 15 px semibold, ícono huella pequeño (22 px, trazo fino) */}
+                {/* Botón principal adaptado al tema */}
                 <button
                   type="button"
                   onClick={handleBiometricClick}
                   disabled={isBioLoading}
-                  className="vault-primary-bio-btn w-full h-[52px] rounded-full bg-[#0E1940] hover:bg-[#162558] active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-75 focus:outline-none focus:ring-2 focus:ring-[#0E1940] focus:ring-offset-2"
+                  className="vault-primary-bio-btn w-full h-[52px] rounded-full active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-75 focus:outline-none focus:ring-2 focus:ring-offset-2"
                   style={{
                     height: '52px',
-                    backgroundColor: '#0E1940',
+                    backgroundColor: isLightTheme ? '#0E1940' : '#0284c7',
                     color: '#ffffff',
                     fontSize: '15px',
                     fontWeight: 600,
                     borderRadius: '9999px',
-                    boxShadow: '0 8px 20px rgba(14,25,64,0.22)',
+                    boxShadow: isLightTheme
+                      ? '0 8px 20px rgba(14,25,64,0.22)'
+                      : '0 8px 24px rgba(0,229,255,0.24)',
                   }}
                 >
                   {isBioLoading ? (
@@ -1073,52 +1078,54 @@ export const LockVaultView: React.FC<LockVaultViewProps> = ({
                   )}
                 </button>
 
-                {/* Botón secundario: mismo tamaño (52 px), fondo transparente y borde fino de 1 px azul marino: "Entrar con contraseña" */}
+                {/* Botón secundario adaptado al tema */}
                 <button
                   type="button"
                   onClick={() => {
                     setErrorMessage(null);
                     setAuthViewMode('keypad');
                   }}
-                  className="w-full h-[52px] rounded-full bg-transparent border border-[#0E1940] hover:bg-[#0E1940]/5 active:scale-[0.99] text-[#0E1940] font-semibold transition-all flex items-center justify-center cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0E1940] focus:ring-offset-2"
+                  className="w-full h-[52px] rounded-full bg-transparent active:scale-[0.99] font-semibold transition-all flex items-center justify-center cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-2"
                   style={{
                     height: '52px',
                     backgroundColor: 'transparent',
                     borderWidth: '1px',
-                    borderColor: '#0E1940',
-                    color: '#0E1940',
+                    borderStyle: 'solid',
+                    borderColor: isLightTheme ? '#0E1940' : 'rgba(0, 229, 255, 0.55)',
+                    color: isLightTheme ? '#0E1940' : '#00e5ff',
                     fontSize: '15px',
                     fontWeight: 600,
                     borderRadius: '9999px',
                   }}
                 >
-                  <span style={{ color: '#0E1940', fontSize: '15px', fontWeight: 600 }}>Entrar con contraseña</span>
+                  <span style={{ color: isLightTheme ? '#0E1940' : '#00e5ff', fontSize: '15px', fontWeight: 600 }}>Entrar con contraseña</span>
                 </button>
               </>
             ) : (
-              /* Si NO hay huella vinculada en la app o dispositivo, se oculta por completo "Entrar con biometría" y "Entrar con contraseña" es el único botón principal */
               <button
                 type="button"
                 onClick={() => {
                   setErrorMessage(null);
                   setAuthViewMode('keypad');
                 }}
-                className="vault-primary-bio-btn w-full h-[52px] rounded-full bg-[#0E1940] hover:bg-[#162558] active:scale-[0.99] transition-all flex items-center justify-center cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0E1940] focus:ring-offset-2"
+                className="vault-primary-bio-btn w-full h-[52px] rounded-full active:scale-[0.99] transition-all flex items-center justify-center cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-2"
                 style={{
                   height: '52px',
-                  backgroundColor: '#0E1940',
+                  backgroundColor: isLightTheme ? '#0E1940' : '#0284c7',
                   color: '#ffffff',
                   fontSize: '15px',
                   fontWeight: 600,
                   borderRadius: '9999px',
-                  boxShadow: '0 8px 20px rgba(14,25,64,0.22)',
+                  boxShadow: isLightTheme
+                    ? '0 8px 20px rgba(14,25,64,0.22)'
+                    : '0 8px 24px rgba(0,229,255,0.24)',
                 }}
               >
                 <span className="text-white font-semibold" style={{ color: '#ffffff', fontSize: '15px', fontWeight: 600 }}>Entrar con contraseña</span>
               </button>
             )}
 
-            {/* Debajo de los botones, dos enlaces subrayados, centrados, del mismo tamaño (14 px) y en azul marino #0E1940 */}
+            {/* Dos enlaces subrayados centrados adaptados al tema */}
             <div className="mt-3 flex flex-col items-center justify-center gap-4">
               <a
                 href="#"
@@ -1126,9 +1133,9 @@ export const LockVaultView: React.FC<LockVaultViewProps> = ({
                   e.preventDefault();
                   handleOpenForgotPin();
                 }}
-                className="inline-flex items-center justify-center py-1 px-3 text-[14px] font-normal underline text-[#0E1940] hover:opacity-80 transition-opacity focus:outline-none focus:ring-2 focus:ring-[#0E1940] focus:ring-offset-2 rounded"
+                className="inline-flex items-center justify-center py-1 px-3 text-[14px] font-normal underline hover:opacity-80 transition-opacity focus:outline-none rounded"
                 style={{
-                  color: '#0E1940',
+                  color: isLightTheme ? '#0E1940' : '#94a3b8',
                   fontSize: '14px',
                   fontWeight: 400,
                   textDecoration: 'underline',
@@ -1147,9 +1154,9 @@ export const LockVaultView: React.FC<LockVaultViewProps> = ({
                     onResetVaultRequest();
                   }
                 }}
-                className="inline-flex items-center justify-center py-1 px-3 text-[14px] font-normal underline text-[#0E1940] hover:opacity-80 transition-opacity focus:outline-none focus:ring-2 focus:ring-[#0E1940] focus:ring-offset-2 rounded"
+                className="inline-flex items-center justify-center py-1 px-3 text-[14px] font-normal underline hover:opacity-80 transition-opacity focus:outline-none rounded"
                 style={{
-                  color: '#0E1940',
+                  color: isLightTheme ? '#0E1940' : '#94a3b8',
                   fontSize: '14px',
                   fontWeight: 400,
                   textDecoration: 'underline',

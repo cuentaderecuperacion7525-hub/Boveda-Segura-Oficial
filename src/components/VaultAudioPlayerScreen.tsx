@@ -91,6 +91,22 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
   const sheetPillBg = isLightTheme ? '#f1f5f9' : 'rgba(0, 229, 255, 0.14)';
   const sheetDangerColor = isLightTheme ? '#dc2626' : '#f87171';
 
+  // Colores de pantalla principal del reproductor adaptables a tema claro / oscuro
+  const playerBg = isLightTheme ? '#F8FAFC' : '#6A3A35';
+  const playerText = isLightTheme ? '#0F172A' : '#F6E8E5';
+  const playerMutedText = isLightTheme ? '#475569' : '#C9A6A2';
+  const playerTabActive = isLightTheme ? '#0284C7' : '#FFFFFF';
+  const playerTabInactive = isLightTheme ? '#64748B' : '#C9A6A2';
+  const playerChipBg = isLightTheme ? '#E2E8F0' : '#7F4D47';
+  const playerChipText = isLightTheme ? '#0F172A' : '#F6E8E5';
+  const playerTrackBg = isLightTheme ? '#CBD5E1' : '#8F6560';
+  const playerTrackFill = isLightTheme ? '#0284C7' : '#FFFFFF';
+  const playerBubbleBg = isLightTheme ? '#0F172A' : '#FFFFFF';
+  const playerBubbleText = isLightTheme ? '#FFFFFF' : '#6A3A35';
+  const playerTransportColor = isLightTheme ? '#0F172A' : '#FFFFFF';
+  const playerShuffleActive = isLightTheme ? '#0284C7' : '#FFFFFF';
+  const playerSeekBadgeBg = isLightTheme ? 'rgba(15, 23, 42, 0.78)' : 'rgba(106, 58, 53, 0.72)';
+
   // Marquee measurement refs and states
   const marqueeContainerRef = useRef<HTMLDivElement | null>(null);
   const marqueeUnitRef = useRef<HTMLDivElement | null>(null);
@@ -346,10 +362,10 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="vault-audio-player-screen fixed inset-0 z-50 bg-[#6A3A35] text-[#F6E8E5] flex flex-col justify-between select-none overflow-hidden"
+      className="vault-audio-player-screen fixed inset-0 z-50 flex flex-col justify-between select-none overflow-hidden"
       style={{
-        backgroundColor: '#6A3A35',
-        color: '#F6E8E5',
+        backgroundColor: playerBg,
+        color: playerText,
         fontFamily: "'Roboto', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
       }}
     >
@@ -370,7 +386,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                 height="26"
                 viewBox="0 0 24 24"
                 fill="none"
-                stroke="#F6E8E5"
+                stroke={playerText}
                 strokeWidth="1.8"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -388,7 +404,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                 aria-current={activeTab === 'songs' ? 'page' : undefined}
                 className="vault-audio-tab relative min-h-[48px] flex items-center px-1 text-[18px] transition-colors duration-150 cursor-pointer"
                 style={{
-                  color: activeTab === 'songs' ? '#FFFFFF' : '#C9A6A2',
+                  color: activeTab === 'songs' ? playerTabActive : playerTabInactive,
                   fontWeight: activeTab === 'songs' ? 700 : 500,
                 }}
               >
@@ -396,7 +412,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                 {activeTab === 'songs' && (
                   <span
                     className="absolute bottom-[6px] left-0 right-0 h-[2px] rounded-full transition-all duration-150"
-                    style={{ backgroundColor: '#FFFFFF' }}
+                    style={{ backgroundColor: playerTabActive }}
                   />
                 )}
               </button>
@@ -408,7 +424,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                 aria-current={activeTab === 'info' ? 'page' : undefined}
                 className="vault-audio-tab relative min-h-[48px] flex items-center px-1 text-[18px] transition-colors duration-150 cursor-pointer"
                 style={{
-                  color: activeTab === 'info' ? '#FFFFFF' : '#C9A6A2',
+                  color: activeTab === 'info' ? playerTabActive : playerTabInactive,
                   fontWeight: activeTab === 'info' ? 700 : 500,
                 }}
               >
@@ -416,7 +432,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                 {activeTab === 'info' && (
                   <span
                     className="absolute bottom-[6px] left-0 right-0 h-[2px] rounded-full transition-all duration-150"
-                    style={{ backgroundColor: '#FFFFFF' }}
+                    style={{ backgroundColor: playerTabActive }}
                   />
                 )}
               </button>
@@ -435,14 +451,14 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
               height="24"
               viewBox="0 0 24 24"
               fill="none"
-              stroke="#F6E8E5"
+              stroke={playerText}
               strokeWidth="1.8"
               strokeLinecap="round"
               strokeLinejoin="round"
             >
-              <circle cx="12" cy="5" r="1.4" fill="#F6E8E5" />
-              <circle cx="12" cy="12" r="1.4" fill="#F6E8E5" />
-              <circle cx="12" cy="19" r="1.4" fill="#F6E8E5" />
+              <circle cx="12" cy="5" r="1.4" fill={playerText} />
+              <circle cx="12" cy="12" r="1.4" fill={playerText} />
+              <circle cx="12" cy="19" r="1.4" fill={playerText} />
             </svg>
           </button>
         </header>
@@ -550,7 +566,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                         seekFeedback.side === 'left' ? 'left-7' : 'right-7'
                       }`}
                       style={{
-                        backgroundColor: 'rgba(106, 58, 53, 0.72)',
+                        backgroundColor: playerSeekBadgeBg,
                         color: '#FFFFFF',
                         backdropFilter: 'blur(6px)',
                       }}
@@ -579,7 +595,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                 {prefersReducedMotion ? (
                   <div
                     className="text-[24px] font-medium whitespace-nowrap overflow-hidden text-ellipsis leading-tight"
-                    style={{ color: '#F6E8E5' }}
+                    style={{ color: playerText }}
                   >
                     {titleWithoutExt}
                   </div>
@@ -608,14 +624,14 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                           <React.Fragment key={`m1-${idx}`}>
                             <span
                               className="text-[24px] font-medium leading-tight"
-                              style={{ color: '#F6E8E5' }}
+                              style={{ color: playerText }}
                             >
                               {titleWithoutExt}
                             </span>
                             <span
                               aria-hidden="true"
                               className="inline-flex items-center justify-center w-[64px] text-[18px]"
-                              style={{ color: '#C9A6A2' }}
+                              style={{ color: playerMutedText }}
                             >
                               •
                             </span>
@@ -629,13 +645,13 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                           <React.Fragment key={`m2-${idx}`}>
                             <span
                               className="text-[24px] font-medium leading-tight"
-                              style={{ color: '#F6E8E5' }}
+                              style={{ color: playerText }}
                             >
                               {titleWithoutExt}
                             </span>
                             <span
                               className="inline-flex items-center justify-center w-[64px] text-[18px]"
-                              style={{ color: '#C9A6A2' }}
+                              style={{ color: playerMutedText }}
                             >
                               •
                             </span>
@@ -651,7 +667,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
               <div className="px-[24px] mt-2.5 flex items-center gap-3 min-w-0">
                 <span
                   className="text-[16px] font-normal truncate"
-                  style={{ color: '#C9A6A2' }}
+                  style={{ color: playerMutedText }}
                 >
                   {subtitleText}
                 </span>
@@ -659,8 +675,8 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                 <span
                   className="inline-flex items-center gap-1.5 rounded-full shrink-0 text-[14px] font-normal leading-none"
                   style={{
-                    backgroundColor: '#7F4D47',
-                    color: '#F6E8E5',
+                    backgroundColor: playerChipBg,
+                    color: playerChipText,
                     padding: '8px 16px',
                   }}
                 >
@@ -669,7 +685,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                     height="13"
                     viewBox="0 0 24 24"
                     fill="none"
-                    stroke="#F6E8E5"
+                    stroke={playerChipText}
                     strokeWidth="1.8"
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -707,34 +723,34 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                       className="absolute -top-8 -translate-x-1/2 px-2.5 py-1 rounded-full text-[12px] font-medium pointer-events-none shadow-md"
                       style={{
                         left: `${progressPercent}%`,
-                        backgroundColor: '#FFFFFF',
-                        color: '#6A3A35',
+                        backgroundColor: playerBubbleBg,
+                        color: playerBubbleText,
                       }}
                     >
                       {formatAudioTime(displayedTime)}
                     </div>
                   )}
 
-                  {/* Pista limpia (#8F6560) con avance blanco (#FFFFFF) sin bolita */}
+                  {/* Pista limpia con avance adaptable */}
                   <div
                     className="w-full h-[3px] rounded-full relative overflow-hidden"
-                    style={{ backgroundColor: '#8F6560' }}
+                    style={{ backgroundColor: playerTrackBg }}
                   >
-                    {/* Avance blanco (#FFFFFF) */}
+                    {/* Avance */}
                     <div
                       className="h-full rounded-full"
                       style={{
                         width: `${progressPercent}%`,
-                        backgroundColor: '#FFFFFF',
+                        backgroundColor: playerTrackFill,
                       }}
                     />
                   </div>
                 </div>
 
-                {/* Tiempo transcurrido a la izquierda y duración total a la derecha (14px, #C9A6A2) */}
+                {/* Tiempo transcurrido a la izquierda y duración total a la derecha */}
                 <div
                   className="flex items-center justify-between text-[14px] -mt-1 font-normal"
-                  style={{ color: '#C9A6A2' }}
+                  style={{ color: playerMutedText }}
                 >
                   <span>{formatAudioTime(displayedTime)}</span>
                   <span>{formatAudioTime(duration)}</span>
@@ -759,7 +775,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                     height="24"
                     viewBox="0 0 24 24"
                     fill="none"
-                    stroke={isShuffle ? '#FFFFFF' : '#C9A6A2'}
+                    stroke={isShuffle ? playerShuffleActive : playerMutedText}
                     strokeWidth="1.8"
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -783,8 +799,8 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                     width="30"
                     height="30"
                     viewBox="0 0 24 24"
-                    fill="#FFFFFF"
-                    stroke="#FFFFFF"
+                    fill={playerTransportColor}
+                    stroke={playerTransportColor}
                     strokeWidth="1.8"
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -794,7 +810,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                   </svg>
                 </button>
 
-                {/* 3. Centro: Play/Pausa grande (56px, blanco, SIN círculo de fondo) */}
+                {/* 3. Centro: Play/Pausa grande (56px, SIN círculo de fondo) */}
                 <button
                   type="button"
                   onClick={() => vaultAudioEngine.togglePlayPause()}
@@ -806,8 +822,8 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                       width="56"
                       height="56"
                       viewBox="0 0 24 24"
-                      fill="#FFFFFF"
-                      stroke="#FFFFFF"
+                      fill={playerTransportColor}
+                      stroke={playerTransportColor}
                       strokeWidth="1.8"
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -820,8 +836,8 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                       width="56"
                       height="56"
                       viewBox="0 0 24 24"
-                      fill="#FFFFFF"
-                      stroke="#FFFFFF"
+                      fill={playerTransportColor}
+                      stroke={playerTransportColor}
                       strokeWidth="1.8"
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -843,8 +859,8 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                     width="30"
                     height="30"
                     viewBox="0 0 24 24"
-                    fill="#FFFFFF"
-                    stroke="#FFFFFF"
+                    fill={playerTransportColor}
+                    stroke={playerTransportColor}
                     strokeWidth="1.8"
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -866,7 +882,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                     height="24"
                     viewBox="0 0 24 24"
                     fill="none"
-                    stroke="#C9A6A2"
+                    stroke={playerMutedText}
                     strokeWidth="1.8"
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -885,49 +901,49 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
           /* PESTAÑA "INFORMACIÓN": Lista simple de datos del archivo sin tarjetas */
           <main className="flex-1 overflow-y-auto px-[24px] pt-6 pb-8 space-y-6 transition-opacity duration-200 no-scrollbar">
             <div>
-              <p className="text-[14px] font-normal mb-1" style={{ color: '#C9A6A2' }}>
+              <p className="text-[14px] font-normal mb-1" style={{ color: playerMutedText }}>
                 Nombre completo
               </p>
               <p
                 className="text-[18px] font-medium leading-snug break-words"
-                style={{ color: '#F6E8E5' }}
+                style={{ color: playerText }}
               >
                 {activeItem.record.name}
               </p>
             </div>
 
             <div>
-              <p className="text-[14px] font-normal mb-1" style={{ color: '#C9A6A2' }}>
+              <p className="text-[14px] font-normal mb-1" style={{ color: playerMutedText }}>
                 Formato
               </p>
-              <p className="text-[16px] font-normal" style={{ color: '#F6E8E5' }}>
+              <p className="text-[16px] font-normal" style={{ color: playerText }}>
                 {fileExtension} ({activeItem.record.mimeType || 'audio/mpeg'})
               </p>
             </div>
 
             <div>
-              <p className="text-[14px] font-normal mb-1" style={{ color: '#C9A6A2' }}>
+              <p className="text-[14px] font-normal mb-1" style={{ color: playerMutedText }}>
                 Tamaño
               </p>
-              <p className="text-[16px] font-normal" style={{ color: '#F6E8E5' }}>
+              <p className="text-[16px] font-normal" style={{ color: playerText }}>
                 {formatBytes(activeItem.record.size)}
               </p>
             </div>
 
             <div>
-              <p className="text-[14px] font-normal mb-1" style={{ color: '#C9A6A2' }}>
+              <p className="text-[14px] font-normal mb-1" style={{ color: playerMutedText }}>
                 Duración
               </p>
-              <p className="text-[16px] font-normal" style={{ color: '#F6E8E5' }}>
+              <p className="text-[16px] font-normal" style={{ color: playerText }}>
                 {formatAudioTime(duration)}
               </p>
             </div>
 
             <div>
-              <p className="text-[14px] font-normal mb-1" style={{ color: '#C9A6A2' }}>
+              <p className="text-[14px] font-normal mb-1" style={{ color: playerMutedText }}>
                 Fecha en que se guardó en la bóveda
               </p>
-              <p className="text-[16px] font-normal" style={{ color: '#F6E8E5' }}>
+              <p className="text-[16px] font-normal" style={{ color: playerText }}>
                 {new Date(activeItem.record.timestamp).toLocaleString('es-ES', {
                   day: '2-digit',
                   month: 'long',
@@ -939,7 +955,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
             </div>
 
             <div>
-              <p className="text-[14px] font-normal mb-1" style={{ color: '#C9A6A2' }}>
+              <p className="text-[14px] font-normal mb-1" style={{ color: playerMutedText }}>
                 Estado
               </p>
               <div className="flex items-center gap-2">
@@ -948,7 +964,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                   height="16"
                   viewBox="0 0 24 24"
                   fill="none"
-                  stroke="#F6E8E5"
+                  stroke={playerText}
                   strokeWidth="1.8"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -957,7 +973,7 @@ export const VaultAudioPlayerScreen: React.FC<VaultAudioPlayerScreenProps> = ({
                   <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
                   <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                 </svg>
-                <span className="text-[16px] font-medium" style={{ color: '#F6E8E5' }}>
+                <span className="text-[16px] font-medium" style={{ color: playerText }}>
                   Cifrado en la bóveda
                 </span>
               </div>

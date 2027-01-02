@@ -3,15 +3,24 @@
   "releaseDate": "1 de enero de 2027",
   "novedades": [
     {
-      "titulo": "Menú desplegable Material 3 en el botón Más",
-      "descripcion": "Se reemplazó el menú Más por un menú desplegable compacto de Android (208 dp de ancho, #2B2930, esquinas de 16 dp, sombra suave, filas de 48 dp solo texto de 15 sp) anclado sobre el botón Más sin oscurecer la pantalla."
+      "titulo": "Adaptación completa a tema claro y oscuro",
+      "descripcion": "Se adaptaron las pantallas de bienvenida, reproductor de audio, barra del visor, menú Más y ventanas de eliminación para seguir automáticamente el tema claro u oscuro configurado en la aplicación."
+    },
+    {
+      "titulo": "Tamaño automático en MB y GB",
+      "descripcion": "El almacenamiento en bóveda, el perfil y los avisos de archivos ahora muestran automáticamente MB o GB según el tamaño real."
     }
   ],
   "cambios": [
     {
-      "titulo": "Menú desplegable Material 3 en el botón Más",
-      "texto": "Se reemplazó el menú Más por un menú desplegable compacto de Android (208 dp de ancho, #2B2930, esquinas de 16 dp, sombra suave, filas de 48 dp solo texto de 15 sp) anclado sobre el botón Más sin oscurecer la pantalla.",
-      "descripcion": "Se reemplazó el menú Más por un menú desplegable compacto de Android (208 dp de ancho, #2B2930, esquinas de 16 dp, sombra suave, filas de 48 dp solo texto de 15 sp) anclado sobre el botón Más sin oscurecer la pantalla."
+      "titulo": "Adaptación completa a tema claro y oscuro",
+      "texto": "Se adaptaron las pantallas de bienvenida, reproductor de audio, barra del visor, menú Más y ventanas de eliminación para seguir automáticamente el tema claro u oscuro configurado en la aplicación.",
+      "descripcion": "Se adaptaron las pantallas de bienvenida, reproductor de audio, barra del visor, menú Más y ventanas de eliminación para seguir automáticamente el tema claro u oscuro configurado en la aplicación."
+    },
+    {
+      "titulo": "Tamaño automático en MB y GB",
+      "texto": "El almacenamiento en bóveda, el perfil y los avisos de archivos ahora muestran automáticamente MB o GB según el tamaño real.",
+      "descripcion": "El almacenamiento en bóveda, el perfil y los avisos de archivos ahora muestran automáticamente MB o GB según el tamaño real."
     }
   ]
 }

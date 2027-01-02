@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="cyan"], [data-theme="cyan"] *));
 
 @layer base {
   :root {
@@ -1099,7 +1100,12 @@ button.vault-video-btn-minimal {
   }
 }
 
-[data-theme="light"] .vault-audio-player-screen,
+[data-theme="light"] .vault-audio-player-screen {
+  background-color: #F8FAFC !important;
+  color: #0F172A !important;
+}
+
+[data-theme="cyan"] .vault-audio-player-screen,
 .vault-audio-player-screen {
   background-color: #6A3A35 !important;
   color: #F6E8E5 !important;
@@ -1123,7 +1129,7 @@ button.vault-primary-bio-btn svg,
   fill: none !important;
 }
 
-/* 23. Material 3 Dark Viewer Bottom Bar & "Más" Bottom Sheet */
+/* 23. Material 3 Viewer Bottom Bar, DropdownMenu & Delete Dialogs (Light + Dark theme adaptive) */
 @keyframes m3-ripple-anim {
   0% {
     transform: scale(0);
@@ -1139,6 +1145,11 @@ button.vault-primary-bio-btn svg,
   background-color: #E6E0E9;
   transform: scale(0);
   animation: m3-ripple-anim 480ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+[data-theme="light"] .m3-ripple-wave,
+html.light .m3-ripple-wave {
+  background-color: #1D1B20 !important;
 }
 
 @keyframes m3-dropdown-enter-anim {
@@ -1157,9 +1168,7 @@ button.vault-primary-bio-btn svg,
 }
 
 .m3-viewer-bottom-bar,
-[data-theme="light"] .m3-viewer-bottom-bar,
 [data-theme="cyan"] .m3-viewer-bottom-bar,
-html.light .m3-viewer-bottom-bar,
 html.dark .m3-viewer-bottom-bar {
   background-color: #1D1B20 !important;
   border: none !important;
@@ -1167,10 +1176,16 @@ html.dark .m3-viewer-bottom-bar {
   color: #E6E0E9 !important;
 }
 
+[data-theme="light"] .m3-viewer-bottom-bar,
+html.light .m3-viewer-bottom-bar {
+  background-color: #FFFFFF !important;
+  border: none !important;
+  box-shadow: 0 -2px 12px rgba(15, 23, 42, 0.08) !important;
+  color: #1D1B20 !important;
+}
+
 .m3-dropdown-menu,
-[data-theme="light"] .m3-dropdown-menu,
 [data-theme="cyan"] .m3-dropdown-menu,
-html.light .m3-dropdown-menu,
 html.dark .m3-dropdown-menu {
   background-color: #2B2930 !important;
   border: none !important;
@@ -1178,26 +1193,133 @@ html.dark .m3-dropdown-menu {
   color: #E6E0E9 !important;
 }
 
+[data-theme="light"] .m3-dropdown-menu,
+html.light .m3-dropdown-menu {
+  background-color: #FFFFFF !important;
+  border: none !important;
+  box-shadow: 0 8px 24px -4px rgba(15, 23, 42, 0.18), 0 2px 8px rgba(15, 23, 42, 0.08) !important;
+  color: #1D1B20 !important;
+}
+
 .m3-viewer-bottom-btn,
 .m3-viewer-bottom-btn span,
 .m3-viewer-bottom-btn svg,
-[data-theme="light"] .m3-viewer-bottom-btn,
-[data-theme="light"] .m3-viewer-bottom-btn span,
-[data-theme="light"] .m3-viewer-bottom-btn svg,
 [data-theme="cyan"] .m3-viewer-bottom-btn,
 [data-theme="cyan"] .m3-viewer-bottom-btn span,
 [data-theme="cyan"] .m3-viewer-bottom-btn svg,
 .m3-dropdown-item,
 .m3-dropdown-item span,
-[data-theme="light"] .m3-dropdown-item,
-[data-theme="light"] .m3-dropdown-item span,
 [data-theme="cyan"] .m3-dropdown-item,
 [data-theme="cyan"] .m3-dropdown-item span {
   color: #E6E0E9 !important;
 }
 
+[data-theme="light"] .m3-viewer-bottom-btn,
+[data-theme="light"] .m3-viewer-bottom-btn span,
+[data-theme="light"] .m3-viewer-bottom-btn svg,
+html.light .m3-viewer-bottom-btn,
+html.light .m3-viewer-bottom-btn span,
+html.light .m3-viewer-bottom-btn svg,
+[data-theme="light"] .m3-dropdown-item,
+[data-theme="light"] .m3-dropdown-item span,
+html.light .m3-dropdown-item,
+html.light .m3-dropdown-item span {
+  color: #1D1B20 !important;
+}
+
 .m3-viewer-bottom-btn svg {
   fill: currentColor !important;
+}
+
+/* M3 Delete / Trash Dialogs adaptive light theme (dark stays exact #2B2930) */
+[data-theme="light"] .m3-dialog-backdrop,
+html.light .m3-dialog-backdrop {
+  background-color: rgba(15, 23, 42, 0.45) !important;
+}
+
+[data-theme="light"] .m3-dialog-card,
+html.light .m3-dialog-card {
+  background-color: #FFFFFF !important;
+  box-shadow: 0 20px 44px -10px rgba(15, 23, 42, 0.22) !important;
+}
+
+[data-theme="light"] .m3-dialog-icon,
+html.light .m3-dialog-icon {
+  color: #49454F !important;
+}
+
+[data-theme="light"] .m3-dialog-title,
+html.light .m3-dialog-title {
+  color: #1D1B20 !important;
+}
+
+[data-theme="light"] .m3-dialog-body,
+[data-theme="light"] .m3-dialog-body *,
+html.light .m3-dialog-body,
+html.light .m3-dialog-body * {
+  color: #49454F !important;
+}
+
+[data-theme="light"] .m3-dialog-cancel,
+html.light .m3-dialog-cancel {
+  color: #0284C7 !important;
+}
+
+[data-theme="light"] .m3-dialog-confirm,
+html.light .m3-dialog-confirm {
+  color: #DC2626 !important;
+}
+
+/* Delete Original File Confirmation Dialog adaptive light theme */
+[data-theme="light"] .vault-original-delete-backdrop,
+html.light .vault-original-delete-backdrop {
+  background-color: rgba(15, 23, 42, 0.45) !important;
+}
+
+[data-theme="light"] .vault-original-delete-card,
+html.light .vault-original-delete-card {
+  background-color: #FFFFFF !important;
+  box-shadow: 0 20px 44px -10px rgba(15, 23, 42, 0.22) !important;
+}
+
+[data-theme="light"] .vault-original-delete-title,
+[data-theme="light"] .vault-original-delete-name,
+html.light .vault-original-delete-title,
+html.light .vault-original-delete-name {
+  color: #0F172A !important;
+}
+
+[data-theme="light"] .vault-original-delete-preview,
+html.light .vault-original-delete-preview {
+  background-color: #F1F5F9 !important;
+  border-color: #CBD5E1 !important;
+}
+
+[data-theme="light"] .vault-original-delete-icon,
+html.light .vault-original-delete-icon {
+  color: #0284C7 !important;
+}
+
+[data-theme="light"] .vault-original-delete-ext,
+[data-theme="light"] .vault-original-delete-size,
+html.light .vault-original-delete-ext,
+html.light .vault-original-delete-size {
+  color: #475569 !important;
+}
+
+[data-theme="light"] .vault-original-delete-warn,
+html.light .vault-original-delete-warn {
+  color: #B45309 !important;
+}
+
+[data-theme="light"] .vault-original-delete-btn,
+html.light .vault-original-delete-btn {
+  color: #475569 !important;
+}
+
+[data-theme="light"] .vault-original-delete-link,
+html.light .vault-original-delete-link {
+  color: #0284C7 !important;
 }
 
 

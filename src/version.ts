@@ -17,7 +17,8 @@ export const CURRENT_BUILD_NUMBER = 2049;
 export const CURRENT_RELEASE_DATE = '1 de enero de 2027';
 
 export const CURRENT_CHANGELOG: string[] = [
-  'Menú Más rediseñado como DropdownMenu Material 3 oscuro (208 dp, #2B2930, 16 dp, filas solo texto de 48 dp y animación desde la esquina inferior derecha) sin cambiar funciones ni la barra inferior.',
+  'Adaptación completa a tema claro y oscuro en bienvenida, reproductor de audio, visor y diálogos de eliminación.',
+  'Formato automático de almacenamiento en MB y GB según el tamaño en bóveda, perfil y avisos.',
 ];
 
 export const APP_VERSION_METADATA: VersionInfo = {

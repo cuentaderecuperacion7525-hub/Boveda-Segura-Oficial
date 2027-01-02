@@ -1711,13 +1711,11 @@ export const PhotoViewerModal: React.FC<VaultItemViewerModalProps> = ({
                 ? {
                     top: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 3.45rem)',
                     right: '8px',
-                    backgroundColor: '#2B2930',
                     transformOrigin: 'top right',
                   }
                 : {
                     bottom: 'calc(80px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 8px)',
                     right: '8px',
-                    backgroundColor: '#2B2930',
                     transformOrigin: 'bottom right',
                   }
             }

@@ -1935,15 +1935,15 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
           onClick={() => {
             if (!isEmptyingTrash) setShowEmptyTrashModal(false);
           }}
-          className="fixed inset-0 z-[70] bg-[#0B0B0D]/88 flex items-center justify-center px-6 select-none"
+          className="m3-dialog-backdrop fixed inset-0 z-[70] bg-[#0B0B0D]/88 flex items-center justify-center px-6 select-none"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[328px] bg-[#2B2930] rounded-[28px] px-6 pt-6 pb-5 font-[Roboto,system-ui,-apple-system,sans-serif] animate-in fade-in zoom-in-95 duration-200"
+            className="m3-dialog-card w-full max-w-[328px] bg-[#2B2930] rounded-[28px] px-6 pt-6 pb-5 font-[Roboto,system-ui,-apple-system,sans-serif] animate-in fade-in zoom-in-95 duration-200"
           >
             <div className="flex justify-center mb-4">
               <svg
-                className="w-6 h-6 text-[#CAC4D0]"
+                className="m3-dialog-icon w-6 h-6 text-[#CAC4D0]"
                 viewBox="0 0 24 24"
                 fill="currentColor"
                 aria-hidden="true"
@@ -1951,10 +1951,10 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
                 <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
               </svg>
             </div>
-            <h3 className="text-[24px] font-normal text-[#E6E0E9] leading-[32px] tracking-[-0.01em] text-center mb-4">
+            <h3 className="m3-dialog-title text-[24px] font-normal text-[#E6E0E9] leading-[32px] tracking-[-0.01em] text-center mb-4">
               ¿Eliminar {trashStats.count} {trashStats.count === 1 ? 'elemento' : 'elementos'}?
             </h3>
-            <p className="text-[15px] font-normal text-[#CAC4D0] leading-[22px] text-left mb-6">
+            <p className="m3-dialog-body text-[15px] font-normal text-[#CAC4D0] leading-[22px] text-left mb-6">
               Esta acción eliminará definitivamente {trashStats.count} {trashStats.count === 1 ? 'elemento' : 'elementos'} ({formatFileSize(trashStats.totalBytes)}) de tu dispositivo. Esta acción no se puede deshacer.
             </p>
             <div className="flex items-center justify-end gap-6 pt-1">
@@ -1962,7 +1962,7 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
                 type="button"
                 disabled={isEmptyingTrash}
                 onClick={() => setShowEmptyTrashModal(false)}
-                className="h-[40px] px-2 bg-transparent text-[#D0BCFF] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity disabled:opacity-50"
+                className="m3-dialog-cancel h-[40px] px-2 bg-transparent text-[#D0BCFF] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -1970,7 +1970,7 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
                 type="button"
                 disabled={isEmptyingTrash}
                 onClick={handleConfirmEmptyTrash}
-                className="h-[40px] px-2 bg-transparent text-[#F2B8B5] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity disabled:opacity-50"
+                className="m3-dialog-confirm h-[40px] px-2 bg-transparent text-[#F2B8B5] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity disabled:opacity-50"
               >
                 {isEmptyingTrash ? 'Eliminando...' : 'Eliminar'}
               </button>
@@ -1983,15 +1983,15 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
       {itemToDeleteDefinitively && (
         <div
           onClick={() => setItemToDeleteDefinitively(null)}
-          className="fixed inset-0 z-[70] bg-[#0B0B0D]/88 flex items-center justify-center px-6 select-none"
+          className="m3-dialog-backdrop fixed inset-0 z-[70] bg-[#0B0B0D]/88 flex items-center justify-center px-6 select-none"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[328px] bg-[#2B2930] rounded-[28px] px-6 pt-6 pb-5 font-[Roboto,system-ui,-apple-system,sans-serif] animate-in fade-in zoom-in-95 duration-200"
+            className="m3-dialog-card w-full max-w-[328px] bg-[#2B2930] rounded-[28px] px-6 pt-6 pb-5 font-[Roboto,system-ui,-apple-system,sans-serif] animate-in fade-in zoom-in-95 duration-200"
           >
             <div className="flex justify-center mb-4">
               <svg
-                className="w-6 h-6 text-[#CAC4D0]"
+                className="m3-dialog-icon w-6 h-6 text-[#CAC4D0]"
                 viewBox="0 0 24 24"
                 fill="currentColor"
                 aria-hidden="true"
@@ -1999,24 +1999,24 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
                 <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
               </svg>
             </div>
-            <h3 className="text-[24px] font-normal text-[#E6E0E9] leading-[32px] tracking-[-0.01em] text-center mb-4">
+            <h3 className="m3-dialog-title text-[24px] font-normal text-[#E6E0E9] leading-[32px] tracking-[-0.01em] text-center mb-4">
               ¿Eliminar 1 elemento?
             </h3>
-            <p className="text-[15px] font-normal text-[#CAC4D0] leading-[22px] text-left mb-6 break-words">
+            <p className="m3-dialog-body text-[15px] font-normal text-[#CAC4D0] leading-[22px] text-left mb-6 break-words">
               El archivo &ldquo;{itemToDeleteDefinitively.name}&rdquo; ({formatFileSize(itemToDeleteDefinitively.size)}) se eliminará definitivamente de tu dispositivo. Esta acción no se puede deshacer.
             </p>
             <div className="flex items-center justify-end gap-6 pt-1">
               <button
                 type="button"
                 onClick={() => setItemToDeleteDefinitively(null)}
-                className="h-[40px] px-2 bg-transparent text-[#D0BCFF] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
+                className="m3-dialog-cancel h-[40px] px-2 bg-transparent text-[#D0BCFF] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={handleConfirmSingleDeleteDefinitive}
-                className="h-[40px] px-2 bg-transparent text-[#F2B8B5] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
+                className="m3-dialog-confirm h-[40px] px-2 bg-transparent text-[#F2B8B5] text-[15px] font-medium flex items-center justify-center cursor-pointer active:opacity-70 transition-opacity"
               >
                 Eliminar
               </button>

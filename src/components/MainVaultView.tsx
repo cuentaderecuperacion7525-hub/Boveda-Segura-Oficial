@@ -5004,7 +5004,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
           — shown ONLY when Android refuses MediaStore.createDeleteRequest for a non-media file */}
       {pendingDeleteOriginal && (
         <div
-          className="fixed inset-0 z-[65] bg-black/75 flex items-center justify-center p-6 select-none"
+          className="vault-original-delete-backdrop fixed inset-0 z-[65] bg-black/75 flex items-center justify-center p-6 select-none"
           onClick={() => {
             if (!isDeletingOriginal) {
               discardOriginalLargeFileRef(pendingDeleteOriginal.id).catch(() => {});
@@ -5014,34 +5014,34 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
           }}
         >
           <div
-            className="w-full max-w-[320px] bg-[#1a1f24] rounded-[28px] px-6 pt-6 pb-4 shadow-2xl space-y-6 animate-in fade-in zoom-in-95"
+            className="vault-original-delete-card w-full max-w-[320px] bg-[#1a1f24] rounded-[28px] px-6 pt-6 pb-4 shadow-2xl space-y-6 animate-in fade-in zoom-in-95"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-[20px] font-normal text-[#e3e6ea] leading-[1.3]">
+            <h3 className="vault-original-delete-title text-[20px] font-normal text-[#e3e6ea] leading-[1.3]">
               {!deleteOriginalFailed
                 ? '¿Deseas permitir que Mi Bóveda borre este archivo?'
                 : 'No se pudo borrar automáticamente'}
             </h3>
 
             <div className="flex flex-col items-center justify-center py-2 space-y-2.5 text-center">
-              <div className="w-24 h-28 rounded-2xl bg-[#272e36] border border-white/10 flex flex-col items-center justify-center gap-2 shadow-inner">
-                <Archive className="w-10 h-10 text-indigo-300" />
-                <span className="text-[10px] font-medium text-slate-300 uppercase tracking-wider px-2 truncate max-w-full">
+              <div className="vault-original-delete-preview w-24 h-28 rounded-2xl bg-[#272e36] border border-white/10 flex flex-col items-center justify-center gap-2 shadow-inner">
+                <Archive className="vault-original-delete-icon w-10 h-10 text-indigo-300" />
+                <span className="vault-original-delete-ext text-[10px] font-medium text-slate-300 uppercase tracking-wider px-2 truncate max-w-full">
                   {pendingDeleteOriginal.name.includes('.')
                     ? pendingDeleteOriginal.name.split('.').pop()?.slice(0, 6)
                     : 'FILE'}
                 </span>
               </div>
               <div className="max-w-full px-2">
-                <p className="text-xs text-[#c7cdd4] truncate font-medium">
+                <p className="vault-original-delete-name text-xs text-[#c7cdd4] truncate font-medium">
                   {pendingDeleteOriginal.name}
                 </p>
-                <p className="text-[11px] text-[#8d96a0] mt-0.5">
+                <p className="vault-original-delete-size text-[11px] text-[#8d96a0] mt-0.5">
                   {formatSize(pendingDeleteOriginal.size || 0)}
                 </p>
               </div>
               {deleteOriginalFailed && (
-                <p className="text-[11px] text-amber-300/90 leading-snug pt-1">
+                <p className="vault-original-delete-warn text-[11px] text-amber-300/90 leading-snug pt-1">
                   Android restringe el borrado directo en esa carpeta. Ábrela en Archivos para quitarlo manualmente.
                 </p>
               )}
@@ -5056,7 +5056,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                   setPendingDeleteOriginal(null);
                   setDeleteOriginalFailed(false);
                 }}
-                className="py-2 px-2 text-[14px] font-medium text-[#e3e6ea] hover:opacity-80 disabled:opacity-50 transition-opacity"
+                className="vault-original-delete-btn py-2 px-2 text-[14px] font-medium text-[#e3e6ea] hover:opacity-80 disabled:opacity-50 transition-opacity"
               >
                 {deleteOriginalFailed ? 'Cerrar' : 'Rechazar'}
               </button>
@@ -5080,7 +5080,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                       setIsDeletingOriginal(false);
                     }
                   }}
-                  className="py-2 px-2 text-[14px] font-medium text-[#e3e6ea] hover:opacity-80 disabled:opacity-50 transition-opacity"
+                  className="vault-original-delete-btn py-2 px-2 text-[14px] font-medium text-[#e3e6ea] hover:opacity-80 disabled:opacity-50 transition-opacity"
                 >
                   {isDeletingOriginal ? 'Borrando...' : 'Permitir'}
                 </button>
@@ -5092,7 +5092,7 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
                     setPendingDeleteOriginal(null);
                     setDeleteOriginalFailed(false);
                   }}
-                  className="py-2 px-2 text-[14px] font-medium text-[#9ecbff] hover:opacity-80 transition-opacity"
+                  className="vault-original-delete-link py-2 px-2 text-[14px] font-medium text-[#9ecbff] hover:opacity-80 transition-opacity"
                 >
                   Abrir Archivos
                 </button>
