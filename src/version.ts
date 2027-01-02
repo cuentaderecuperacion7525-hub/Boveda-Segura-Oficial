@@ -17,7 +17,7 @@ export const CURRENT_BUILD_NUMBER = 2046;
 export const CURRENT_RELEASE_DATE = '1 de enero de 2027';
 
 export const CURRENT_CHANGELOG: string[] = [
-  'Unificado el diseño Android oscuro de referencia en TODAS las ventanas de eliminación de la app (fotos, videos, audios, documentos, apps, Otros archivos y Papelera).',
+  'Actualizados los textos de confirmación para mover a la papelera (singular y plural con botón Mover y aviso de 30 días) y de borrado permanente (botón Eliminar con aviso de que no se puede deshacer).',
 ];
 
 export const APP_VERSION_METADATA: VersionInfo = {

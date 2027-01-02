@@ -1955,7 +1955,7 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
               ¿Eliminar {trashStats.count} {trashStats.count === 1 ? 'elemento' : 'elementos'}?
             </h3>
             <p className="text-[15px] font-normal text-[#CAC4D0] leading-[22px] text-left mb-6">
-              Esta acción eliminará de forma irreversible {trashStats.count} {trashStats.count === 1 ? 'elemento' : 'elementos'} ({formatFileSize(trashStats.totalBytes)}) de tu dispositivo. No podrás recuperarlos.
+              Esta acción eliminará definitivamente {trashStats.count} {trashStats.count === 1 ? 'elemento' : 'elementos'} ({formatFileSize(trashStats.totalBytes)}) de tu dispositivo. Esta acción no se puede deshacer.
             </p>
             <div className="flex items-center justify-end gap-6 pt-1">
               <button
@@ -2003,7 +2003,7 @@ export const SettingsVaultView: React.FC<SettingsVaultViewProps> = ({
               ¿Eliminar 1 elemento?
             </h3>
             <p className="text-[15px] font-normal text-[#CAC4D0] leading-[22px] text-left mb-6 break-words">
-              El archivo &ldquo;{itemToDeleteDefinitively.name}&rdquo; ({formatFileSize(itemToDeleteDefinitively.size)}) será destruido permanentemente de tu dispositivo.
+              El archivo &ldquo;{itemToDeleteDefinitively.name}&rdquo; ({formatFileSize(itemToDeleteDefinitively.size)}) se eliminará definitivamente de tu dispositivo. Esta acción no se puede deshacer.
             </p>
             <div className="flex items-center justify-end gap-6 pt-1">
               <button

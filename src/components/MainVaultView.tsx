@@ -5531,10 +5531,11 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
           setPendingLargeFileDeleteId(null);
           await handleDeleteItem(idToDelete);
         }}
-        title="¿Eliminar 1 elemento?"
-        message="El elemento se resguardará cifrado en la Papelera con auto-vaciado definitivo tras 30 días. Podrás restaurarlo o vaciarlo definitivamente cuando quieras."
-        confirmLabel="Eliminar"
+        title="¿Mover a la papelera?"
+        message="Podrás restaurarlo durante 30 días. Después se eliminará definitivamente."
+        confirmLabel="Mover"
         cancelLabel="Cancelar"
+        loadingLabel="Moviendo..."
       />
 
       {/* Batch Delete Confirmation Modal (Unified Material 3 Dark Design) */}
@@ -5543,10 +5544,19 @@ export const MainVaultView: React.FC<MainVaultViewProps> = ({
         onClose={() => setShowBatchDeleteModal(false)}
         onConfirmar={confirmBatchDelete}
         isDeleting={isDeletingBatch}
-        title={`¿Eliminar ${selectedIds.size} ${selectedIds.size === 1 ? 'elemento' : 'elementos'}?`}
-        message="Esta acción es irreversible y eliminará permanentemente los archivos seleccionados de tu bóveda cifrada."
-        confirmLabel="Eliminar"
+        title={
+          selectedIds.size === 1
+            ? '¿Mover a la papelera?'
+            : `¿Mover ${selectedIds.size} elementos a la papelera?`
+        }
+        message={
+          selectedIds.size === 1
+            ? 'Podrás restaurarlo durante 30 días. Después se eliminará definitivamente.'
+            : 'Podrás restaurarlos durante 30 días. Después se eliminarán definitivamente.'
+        }
+        confirmLabel="Mover"
         cancelLabel="Cancelar"
+        loadingLabel="Moviendo..."
       />
       {/* Create Subfolder Modal */}
       <CreateFolderModal

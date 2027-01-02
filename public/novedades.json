@@ -3,15 +3,15 @@
   "releaseDate": "1 de enero de 2027",
   "novedades": [
     {
-      "titulo": "Diseño de eliminación unificado en toda la app",
-      "descripcion": "Ahora todos los diálogos de confirmación para eliminar (selección múltiple, visor de fotos/videos, archivos grandes en Otros archivos y Papelera de reciclaje) usan exactamente el mismo diseño Android oscuro de referencia (#2B2930, papelera centrada, título centrado, mensaje a la izquierda y botones Cancelar / Eliminar a la derecha)."
+      "titulo": "Textos actualizados en ventanas de papelera y eliminación",
+      "descripcion": "Las confirmaciones para mover a la papelera ahora muestran claramente que podrás restaurar los archivos durante 30 días con el botón Mover (en singular o plural), y las de borrado permanente conservan Eliminar avisando que no se puede deshacer."
     }
   ],
   "cambios": [
     {
-      "titulo": "Diseño de eliminación unificado en toda la app",
-      "texto": "Ahora todos los diálogos de confirmación para eliminar (selección múltiple, visor de fotos/videos, archivos grandes en Otros archivos y Papelera de reciclaje) usan exactamente el mismo diseño Android oscuro de referencia (#2B2930, papelera centrada, título centrado, mensaje a la izquierda y botones Cancelar / Eliminar a la derecha).",
-      "descripcion": "Ahora todos los diálogos de confirmación para eliminar (selección múltiple, visor de fotos/videos, archivos grandes en Otros archivos y Papelera de reciclaje) usan exactamente el mismo diseño Android oscuro de referencia (#2B2930, papelera centrada, título centrado, mensaje a la izquierda y botones Cancelar / Eliminar a la derecha)."
+      "titulo": "Textos actualizados en ventanas de papelera y eliminación",
+      "texto": "Las confirmaciones para mover a la papelera ahora muestran claramente que podrás restaurar los archivos durante 30 días con el botón Mover (en singular o plural), y las de borrado permanente conservan Eliminar avisando que no se puede deshacer.",
+      "descripcion": "Las confirmaciones para mover a la papelera ahora muestran claramente que podrás restaurar los archivos durante 30 días con el botón Mover (en singular o plural), y las de borrado permanente conservan Eliminar avisando que no se puede deshacer."
     }
   ]
 }

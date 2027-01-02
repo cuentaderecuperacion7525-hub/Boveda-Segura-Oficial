@@ -21,11 +21,11 @@ export const ModalEliminar: React.FC<ModalEliminarProps> = ({
   onClose,
   onConfirmar,
   isDeleting = false,
-  title = '¿Eliminar elemento?',
-  message = 'El elemento se resguardará cifrado en la Papelera con auto-vaciado definitivo tras 30 días. Podrás restaurarlo o vaciarlo definitivamente cuando quieras.',
-  confirmLabel = 'Eliminar',
+  title = '¿Mover a la papelera?',
+  message = 'Podrás restaurarlo durante 30 días. Después se eliminará definitivamente.',
+  confirmLabel = 'Mover',
   cancelLabel = 'Cancelar',
-  loadingLabel = 'Eliminando...',
+  loadingLabel = 'Moviendo...',
 }) => {
   if (!isOpen) return null;
 
