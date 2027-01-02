@@ -857,7 +857,6 @@ public class VaultLargeFilePlugin extends Plugin {
                 res.put("album", album);
                 res.put("category", category);
                 return res;
-            }
         } catch (Exception e) {
             if (partFile != null && partFile.exists()) {
                 //noinspection ResultOfMethodCallIgnored
@@ -1586,7 +1585,8 @@ public class VaultLargeFilePlugin extends Plugin {
     public void appendUnifiedBackupJsonChunk(PluginCall call) {
         final String sessionKey = sanitizeSessionKey(call.getString("sessionKey", "default"));
         final String chunk = call.getString("chunk", "");
-        final boolean isFirst = call.getBoolean("isFirst", false);
+        final Boolean isFirstObj = call.getBoolean("isFirst", false);
+        final boolean isFirst = isFirstObj != null && isFirstObj;
 
         executor.execute(() -> {
             try {
@@ -1638,13 +1638,16 @@ public class VaultLargeFilePlugin extends Plugin {
                 File storageDir = getStorageDir();
                 if (requestedLargeFiles != null) {
                     for (int i = 0; i < requestedLargeFiles.length(); i++) {
-                        String safeName = sanitizeFileName(requestedLargeFiles.optString(i, null));
-                        if (safeName != null) {
-                            File lf = new File(storageDir, safeName);
-                            if (lf.exists() && lf.isFile() && lf.length() > 0L) {
-                                largeFilesToPack.add(lf);
+                        try {
+                            String rawItem = requestedLargeFiles.getString(i);
+                            String safeName = sanitizeFileName(rawItem);
+                            if (safeName != null) {
+                                File lf = new File(storageDir, safeName);
+                                if (lf.exists() && lf.isFile() && lf.length() > 0L) {
+                                    largeFilesToPack.add(lf);
+                                }
                             }
-                        }
+                        } catch (Exception ignored) {}
                     }
                 } else {
                     File[] dirFiles = storageDir.listFiles();
@@ -1957,8 +1960,10 @@ public class VaultLargeFilePlugin extends Plugin {
     @PluginMethod
     public void readRestoredJsonChunk(PluginCall call) {
         final String sessionId = call.getString("sessionId");
-        final long offset = call.getLong("offset", 0L);
-        final int requestedLength = call.getInt("length", 1024 * 1024);
+        final Long offsetObj = call.getLong("offset", 0L);
+        final long offset = offsetObj != null ? offsetObj : 0L;
+        final Integer reqLenObj = call.getInt("length", 1024 * 1024);
+        final int requestedLength = reqLenObj != null ? reqLenObj : (1024 * 1024);
 
         if (sessionId == null || sessionId.trim().isEmpty()) {
             call.reject("Sesión de restauración inválida.");

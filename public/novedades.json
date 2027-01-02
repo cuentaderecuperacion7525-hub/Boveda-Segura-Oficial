@@ -7,8 +7,8 @@
       "descripcion": "Al crear tu copia de seguridad desde Ajustes se guarda en Descargas un único archivo cifrado (.boveda) con tus fotos, videos, notas, carpetas y archivos grandes incluidos."
     },
     {
-      "titulo": "Restauración segura tras formatear el teléfono",
-      "descripcion": "El botón Restaurar Copia en Ajustes lee archivos .boveda, .json y respaldos .bovedafile anteriores por streaming nativo sin saturar memoria."
+      "titulo": "Restauración segura y corrección de compilación nativa",
+      "descripcion": "El botón Restaurar Copia en Ajustes lee archivos .boveda, .json y .bovedafile anteriores por streaming nativo, con corrección del plugin nativo Android."
     }
   ],
   "cambios": [
@@ -18,9 +18,9 @@
       "descripcion": "Al crear tu copia de seguridad desde Ajustes se guarda en Descargas un único archivo cifrado (.boveda) con tus fotos, videos, notas, carpetas y archivos grandes incluidos."
     },
     {
-      "titulo": "Restauración segura tras formatear el teléfono",
-      "texto": "El botón Restaurar Copia en Ajustes lee archivos .boveda, .json y respaldos .bovedafile anteriores por streaming nativo sin saturar memoria.",
-      "descripcion": "El botón Restaurar Copia en Ajustes lee archivos .boveda, .json y respaldos .bovedafile anteriores por streaming nativo sin saturar memoria."
+      "titulo": "Restauración segura y corrección de compilación nativa",
+      "texto": "El botón Restaurar Copia en Ajustes lee archivos .boveda, .json y .bovedafile anteriores por streaming nativo, con corrección del plugin nativo Android.",
+      "descripcion": "El botón Restaurar Copia en Ajustes lee archivos .boveda, .json y .bovedafile anteriores por streaming nativo, con corrección del plugin nativo Android."
     }
   ]
 }

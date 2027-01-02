@@ -11,14 +11,14 @@ export interface VersionInfo {
   mandatory?: boolean;
 }
 
-export const APP_VERSION = '1.0.50';
+export const APP_VERSION = '1.0.51';
 export const CURRENT_APP_VERSION = APP_VERSION;
-export const CURRENT_BUILD_NUMBER = 2050;
+export const CURRENT_BUILD_NUMBER = 2051;
 export const CURRENT_RELEASE_DATE = '1 de enero de 2027';
 
 export const CURRENT_CHANGELOG: string[] = [
   'Copia de seguridad completa (.boveda) con un solo botón que incluye archivos grandes y elementos normales.',
-  'Restauración nativa segura tras restablecimiento de fábrica compatible con .boveda, .json y .bovedafile.',
+  'Corrección de compilación en plugin nativo Android y restauración compatible con .boveda, .json y .bovedafile.',
 ];
 
 export const APP_VERSION_METADATA: VersionInfo = {
